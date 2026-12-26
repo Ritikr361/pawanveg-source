@@ -1,0 +1,62 @@
+rules_version = '2';
+
+// ============================================================================
+//  Pawanveg — Storage rules (30 Sep 2026)
+// ----------------------------------------------------------------------------
+//  30 Sep tak LIVE par `allow read, write;` tha — yaani BINA LOGIN ke koi bhi
+//  kisi ki bhi photo/video mita ya badal sakta tha (menu ki photo, driver ke
+//  kaagaz, banner). Ab:
+//
+//    PADHNA  : sabke liye (menu/banner ki photo website par bina login dikhti
+//              hai). Sirf driver ke kaagaz (Aadhaar/licence) chhupe hain.
+//    NAYI FILE: login wala koi bhi — app har baar naya naam banata hai
+//              (uuid / samay), isliye ye roz ka kaam hai. Hadd 60 MB.
+//    BADALNA / MITANA: sirf apne folder mein (profileImage/<uid>,
+//              driverDocument/<uid>) — ya panel. Kisi aur ki bani hui file
+//              par ab koi likh nahi sakta.
+//
+//  ⚠️ Panel (browser) custom token se login karta hai jisme `admin` /
+//  `panelAdmin` mohar hoti hai — usko sab kuch ki ijaazat hai.
+//  Download URL (token wala) in rules se bahar hai — panel aur app jo URL
+//  Firestore mein rakhte hain wo chalte rahenge.
+// ============================================================================
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() &&
+             (request.auth.token.get('admin', false) == true ||
+              request.auth.token.get('panelAdmin', false) == true);
+    }
+    function sahiNaap() { return request.resource.size < 60 * 1024 * 1024; }
+    // `create` mein bhi `resource == null` alag se dekhte hain — emulator par
+    // pakda ki kisi aur ki maujood file ke upar likhna bhi `create` gina gaya.
+
+    // Aam niyam — har folder, `driverDocument` ko chhod kar.
+    // (Niyam OR se judte hain — yahan `read: true` driverDocument par bhi
+    //  lag jaata to neeche wala taala bekaar ho jaata. Isliye folder ka naam
+    //  yahan hi alag kiya hai.)
+    match /{folder}/{rest=**} {
+      allow read:   if folder != 'driverDocument';
+      allow create: if folder != 'driverDocument' &&
+                       (isAdmin() || (signedIn() && resource == null && sahiNaap()));
+      allow update, delete: if isAdmin();
+    }
+
+    // Apni profile photo (aur review/menu ki photo jo app isi folder mein daalta hai)
+    match /profileImage/{uid}/{file=**} {
+      // `create` bhi — maujood file dobara daalna kabhi `create` gina jaata hai
+      allow create, update: if isAdmin() || (signedIn() && request.auth.uid == uid && sahiNaap());
+      allow delete:         if isAdmin() || (signedIn() && request.auth.uid == uid);
+    }
+
+    // Driver/dukaan ke kaagaz — sirf wahi aur panel dekh sakte hain
+    match /driverDocument/{uid}/{file=**} {
+      allow read:   if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create: if isAdmin() || (signedIn() && request.auth.uid == uid && sahiNaap());
+      allow update, delete: if isAdmin() || (signedIn() && request.auth.uid == uid);
+    }
+  }
+}

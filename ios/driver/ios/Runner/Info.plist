@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>PawanVeg Driver</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>PawanVeg Driver</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleSignature</key>
+	<string>????</string>
+	<!--
+		URL schemes (21 Dec 2026):
+		  1. fb1415983087370350 -> Facebook (Meta App Events)
+		  2. app-1-328182915401-ios-4382299c914159eaf0ba98 -> Firebase phone OTP
+		     (reCAPTCHA se wapas aana). Ye TEST Firebase (pawanveg-test) ke iOS
+		     app ka encoded app id hai. LIVE plist aane par iski jagah live wala.
+		Google login ke liye REVERSED_CLIENT_ID abhi nahi: test plist mein
+		CLIENT_ID hai hi nahi (IOS-KAAM.md dekho).
+	-->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>fb1415983087370350</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>app-1-328182915401-ios-4382299c914159eaf0ba98</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>FacebookAppID</key>
+	<string>1415983087370350</string>
+	<key>FacebookClientToken</key>
+	<string>71531881b59d14643984d42613b1ed5c</string>
+	<key>FacebookDisplayName</key>
+	<string>PawanVeg Driver App</string>
+	<key>FacebookAutoLogAppEventsEnabled</key>
+	<true/>
+	<key>FacebookAdvertiserIDCollectionEnabled</key>
+	<false/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>tel</string>
+		<string>whatsapp</string>
+		<string>fbapi</string>
+		<string>fb-messenger-share-api</string>
+		<string>comgooglemaps</string>
+		<string>baidumap</string>
+		<string>iosamap</string>
+		<string>waze</string>
+		<string>yandexmaps</string>
+		<string>yandexnavi</string>
+		<string>citymapper</string>
+		<string>mapswithme</string>
+		<string>osmandmaps</string>
+		<string>dgis</string>
+		<string>qqmap</string>
+		<string>here-location</string>
+		<string>tomtomgo</string>
+		<string>copilot</string>
+		<string>com.sygic.aura</string>
+		<string>nmap</string>
+		<string>kakaomap</string>
+		<string>tmap</string>
+		<string>szn-mapy</string>
+		<string>mappls</string>
+		<!-- Razorpay checkout iPhone par UPI app (GPay/PhonePe/Paytm...) dikha sake -->
+		<string>tez</string>
+		<string>phonepe</string>
+		<string>paytmmp</string>
+		<string>credpay</string>
+		<string>bhim</string>
+		<string>amazonpay</string>
+		<string>mobikwik</string>
+		<string>freecharge</string>
+		<string>in.fampay.app</string>
+		<string>upi</string>
+	</array>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>PawanVeg Driver uses the camera to take your profile photo, photos of your documents and vehicle for registration, and photos you send in chat.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>PawanVeg Driver shares your location while you are online so we can send you nearby orders and customers can track their delivery, even when the app is in the background.</string>
+	<key>NSLocationAlwaysUsageDescription</key>
+	<string>PawanVeg Driver shares your location while you are online so we can send you nearby orders and customers can track their delivery, even when the app is in the background.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>PawanVeg Driver uses your location to find nearby orders and to guide you to the restaurant and the customer.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>PawanVeg Driver uses the microphone only when you record a video to send to support or in chat.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>PawanVeg Driver lets you choose photos and videos of your documents, vehicle and deliveries to upload or send in chat.</string>
+	<key>UIApplicationSupportsIndirectInputEvents</key>
+	<true/>
+	<!--
+		location: online driver ki location peeche bhi jaati rahe
+		(dash_board_controller.dart mein AppleSettings allowBackgroundLocationUpdates).
+		remote-notification: naye order ka FCM push.
+		audio NAHI joda: app band/peeche ho to ghanti notification ki apni awaaz
+		(new_order.caf, ~27 sec, time-sensitive) se bajti hai. App khuli ho to
+		order_alert_screen.dart audioplayers se loop bajata hai.
+	-->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+		<string>remote-notification</string>
+	</array>
+	<key>UILaunchStoryboardName</key>
+	<string>LaunchScreen</string>
+	<key>UIMainStoryboardFile</key>
+	<string>Main</string>
+	<key>UIStatusBarHidden</key>
+	<false/>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+</dict>
+</plist>

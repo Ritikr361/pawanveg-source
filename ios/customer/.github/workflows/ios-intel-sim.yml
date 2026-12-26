@@ -1,0 +1,43 @@
+name: Simulator app (intel ya arm64)
+on:
+  workflow_dispatch:
+    inputs:
+      arch:
+        type: choice
+        options: [x86_64, arm64]
+        default: x86_64
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      ARCH: ${{ inputs.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Flutter 3.44.4
+        run: |
+          git clone --depth 1 -b 3.44.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - name: x86_64 build
+        run: |
+          flutter build ios --simulator --debug --config-only --dart-define=PANEL_URL=http://127.0.0.1:9/ --dart-define=HOME_THEME=theme_1
+          cd ios && set -o pipefail
+          xcodebuild -workspace Runner.xcworkspace -scheme Runner -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' ARCHS="$ARCH" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO \
+            -derivedDataPath "$RUNNER_TEMP/dd" build > "$RUNNER_TEMP/x.log" 2>&1 || { grep -E 'error:' "$RUNNER_TEMP/x.log" | head -30; tail -40 "$RUNNER_TEMP/x.log"; exit 1; }
+      - name: Jaanch aur zip
+        run: |
+          APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Runner.app"
+          codesign --force --deep --sign - "$APP"
+          lipo -archs "$APP/Runner"
+          for f in "$APP"/Frameworks/*.framework; do b=$(basename "$f" .framework); a=$(lipo -archs "$f/$b"); case "$a" in *"$ARCH"*) ;; *) echo "ARCH NAHI: $b $a"; exit 1;; esac; done
+          /usr/libexec/PlistBuddy -c 'Print MinimumOSVersion' -c 'Print CFBundleShortVersionString' "$APP/Info.plist"
+          mkdir out && ditto -c -k --keepParent "$APP" "out/PawanVeg-sim-$ARCH.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sim-${{ inputs.arch }}
+          path: out
+          retention-days: 7

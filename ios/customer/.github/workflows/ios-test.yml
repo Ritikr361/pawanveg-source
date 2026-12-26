@@ -1,0 +1,18 @@
+name: iOS test build
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Flutter 3.44.4
+        run: |
+          git clone --depth 1 -b 3.44.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: xcodebuild -version && flutter --version
+      - run: flutter pub get
+      - name: Build (bina signing)
+        run: flutter build ios --release --no-codesign

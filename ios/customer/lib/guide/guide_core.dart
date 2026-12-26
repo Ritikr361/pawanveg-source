@@ -1,0 +1,459 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:audioplayers/audioplayers.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' hide Constant;
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// ============================================================================
+//  HINDI AAWAZ WALA GUIDE — 7 Oct 2026
+// ----------------------------------------------------------------------------
+//  Sachin: grahak jo pehli baar app chala raha ho, use Zomato/Swiggy jaisa
+//  Hindi aawaz ke saath har kadam samjhao.
+//
+//  Kaise kaam karta hai:
+//    1. Screen ke button ko `GuideTarget(id: 'home.newOrder', child: ...)` mein
+//       lapeto. Ye sirf apni jagah yaad rakhta hai — GlobalKey nahi, isliye ek
+//       hi id do jagah lag jaye to bhi app nahi tootta.
+//    2. `guides.dart` mein har screen ka guide: kadam = (target id, Hindi line,
+//       English line, aawaz ki file).
+//    3. Screen pehli baar khule to `GuideRunner.pehliBaar(context, 'menu')` —
+//       ek baar dekh liya to dobara apne aap nahi. ❓ button (`GuideHelpButton`)
+//       se kabhi bhi dobara.
+//
+//  Aawaz pehle se bani hai (Gemini TTS, "Kore") — `assets/guide/<file>.mp3`.
+//  Phone ki robot aawaz nahi, aur bina internet chalti hai.
+// ============================================================================
+
+class GuideStep {
+  const GuideStep({this.target, required this.hi, required this.en, required this.audio});
+
+  /// `GuideTarget` ki id. null = screen ke beech mein bina chamak ke.
+  final String? target;
+  final String hi;
+  final String en;
+
+  /// `assets/guide/` ke andar file ka naam, bina `.mp3`.
+  final String audio;
+}
+
+class Guide {
+  const Guide({required this.id, required this.titleHi, required this.titleEn, required this.icon, required this.steps, this.open});
+
+  final String id;
+  final String titleHi;
+  final String titleEn;
+  final IconData icon;
+  final List<GuideStep> steps;
+
+  /// "Seekhiye" list se chalane par pehle ye screen kholo (null = jahan ho wahin).
+  final Future<void> Function()? open;
+}
+
+// ----------------------------------------------------------------- targets
+
+class _Jagah {
+  static final Map<String, BuildContext> _map = {};
+}
+
+/// Kisi bhi widget ko guide ke liye nishaan banao.
+class GuideTarget extends StatefulWidget {
+  const GuideTarget({super.key, required this.id, required this.child});
+
+  final String id;
+  final Widget child;
+
+  @override
+  State<GuideTarget> createState() => _GuideTargetState();
+}
+
+class _GuideTargetState extends State<GuideTarget> {
+  @override
+  Widget build(BuildContext context) {
+    _Jagah._map[widget.id] = context;
+    return widget.child;
+  }
+
+  @override
+  void dispose() {
+    if (_Jagah._map[widget.id] == context) _Jagah._map.remove(widget.id);
+    super.dispose();
+  }
+}
+
+// ----------------------------------------------------------------- runner
+
+class GuideRunner {
+  static OverlayEntry? _entry;
+  static final AudioPlayer _player = AudioPlayer();
+  static bool get chalRahaHai => _entry != null;
+
+  static String _prefKey(String id) => 'guide_done_$id';
+
+  /// Screen pehli baar khuli ho to guide chalao. Har screen ke initState se
+  /// (post-frame) bulao.
+  static Future<void> pehliBaar(BuildContext context, Guide guide) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (p.getBool(_prefKey(guide.id)) == true) return;
+    } catch (_) {
+      return;
+    }
+    // Screen ko jamne do (list, Obx) — warna target abhi bane hi nahi hote.
+    await Future.delayed(const Duration(milliseconds: 700));
+    if (!context.mounted || chalRahaHai) return;
+    await start(context, guide);
+  }
+
+  static Future<void> start(BuildContext context, Guide guide) async {
+    if (chalRahaHai) return;
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final done = Completer<void>();
+    _entry = OverlayEntry(
+      builder: (_) => _GuideLayer(
+        guide: guide,
+        onBand: (poora) async {
+          _entry?.remove();
+          _entry = null;
+          await _player.stop();
+          await _yaadRakho(guide.id, poora);
+          if (!done.isCompleted) done.complete();
+        },
+      ),
+    );
+    overlay.insert(_entry!);
+    return done.future;
+  }
+
+  static Future<void> bajao(String audio) async {
+    try {
+      await _player.stop();
+      await _player.play(AssetSource('guide/$audio.mp3'));
+    } catch (e) {
+      debugPrint('[guide] aawaz nahi baji ($audio): $e');
+    }
+  }
+
+  static Future<void> rokho() async {
+    try {
+      await _player.stop();
+    } catch (_) {}
+  }
+
+  static Future<void> _yaadRakho(String id, bool poora) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setBool(_prefKey(id), true);
+    } catch (_) {}
+    // Admin dekh sake kaunsi dukaan kahan atki — sirf poora dekha hua guide.
+    if (!poora) return;
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null) return;
+      await FirebaseFirestore.instance.collection('users').doc(uid).update({
+        'guidesDekhe': FieldValue.arrayUnion([id]),
+      });
+    } catch (e) {
+      debugPrint('[guide] progress save nahi hua: $e');
+    }
+  }
+
+  /// "Seekhiye" se chalaya — screen khulte hi apne aap wala dobara na chale.
+  static Future<void> dekhaHuaMaano(String id) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setBool(_prefKey(id), true);
+    } catch (_) {}
+  }
+
+  /// Saare guide dobara "naye" (Seekhiye screen ka "sab phir se dikhao").
+  static Future<void> sabRiset(Iterable<String> ids) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      for (final id in ids) {
+        await p.remove(_prefKey(id));
+      }
+    } catch (_) {}
+  }
+}
+
+// ----------------------------------------------------------------- overlay UI
+
+class _GuideLayer extends StatefulWidget {
+  const _GuideLayer({required this.guide, required this.onBand});
+
+  final Guide guide;
+  final Future<void> Function(bool poora) onBand;
+
+  @override
+  State<_GuideLayer> createState() => _GuideLayerState();
+}
+
+class _GuideLayerState extends State<_GuideLayer> with SingleTickerProviderStateMixin {
+  int _i = 0;
+  Rect? _rect;
+  late final AnimationController _dhadkan =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat();
+
+  static const _rang = Color(0xFFE8620C); // kesari chamak — laal app par bhi saaf dikhti hai
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _dikhao());
+  }
+
+  @override
+  void dispose() {
+    _dhadkan.dispose();
+    super.dispose();
+  }
+
+  List<GuideStep> get _steps => widget.guide.steps;
+
+  // Har _dikhao ki apni "baari". Aage/Peeche jaldi dabane par purana _dikhao
+  // (jo abhi target dhoondh raha tha) beech mein ruk jaata hai — pehle wo bhi
+  // _i++ kar deta tha aur ek saath do kadam chhoot jaate the (7 Oct 2026).
+  int _baari = 0;
+
+  Future<void> _dikhao() async {
+    final meri = ++_baari;
+    final step = _steps[_i];
+    Rect? rect;
+    BuildContext? ctx;
+    if (step.target != null) {
+      // Target thoda der se ban sakta hai (list, Obx) — 1.2 sec tak dekho.
+      for (var n = 0; n < 6; n++) {
+        final c = _Jagah._map[step.target];
+        if (c != null && c.mounted) {
+          ctx = c;
+          break;
+        }
+        await Future.delayed(const Duration(milliseconds: 200));
+        if (!mounted || meri != _baari) return;
+      }
+      // Target is waqt screen par nahi (khaali list, permission) — kadam CHHODTE
+      // NAHI: dabba beech mein aata hai aur aawaz bolti hai. Pehle chupchaap aage
+      // badh jaata tha, dukaanwala samajh hi nahi paata tha kya hua.
+    }
+    if (ctx != null && ctx.mounted) {
+      try {
+        await Scrollable.ensureVisible(ctx, alignment: 0.35, duration: const Duration(milliseconds: 300));
+      } catch (_) {}
+      await Future.delayed(const Duration(milliseconds: 60));
+      if (!mounted || meri != _baari) return;
+      final box = ctx.mounted ? ctx.findRenderObject() : null;
+      if (box is RenderBox && box.attached && box.hasSize) {
+        final o = box.localToGlobal(Offset.zero);
+        rect = o & box.size;
+      }
+    }
+    if (!mounted || meri != _baari) return;
+    setState(() => _rect = rect);
+    GuideRunner.bajao(step.audio);
+  }
+
+  void _aage() {
+    if (_i >= _steps.length - 1) {
+      widget.onBand(true);
+      return;
+    }
+    setState(() {
+      _i++;
+      _rect = null;
+    });
+    _dikhao();
+  }
+
+  void _peeche() {
+    if (_i == 0) return;
+    setState(() {
+      _i--;
+      _rect = null;
+    });
+    _dikhao();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    final pad = MediaQuery.of(context).padding;
+    final step = _steps[_i];
+    final hole = _rect?.inflate(8);
+
+    // Dabba: target neeche aadhe mein ho to upar, warna neeche.
+    final upar = hole != null && hole.center.dy > size.height * 0.55;
+    const bubbleW = 340.0;
+    final w = math.min(bubbleW, size.width - 24);
+    final left = hole == null ? (size.width - w) / 2 : (hole.center.dx - w / 2).clamp(12.0, size.width - w - 12);
+
+    return Material(
+      type: MaterialType.transparency,
+      child: Stack(
+        children: [
+          // Kaala parda + chamakta chhed
+          Positioned.fill(
+            child: GestureDetector(
+              onTap: () {}, // neeche ke button galti se na dabein
+              child: AnimatedBuilder(
+                animation: _dhadkan,
+                builder: (_, __) => CustomPaint(painter: _Parda(hole: hole, t: _dhadkan.value, rang: _rang)),
+              ),
+            ),
+          ),
+          Positioned(
+            left: left,
+            width: w,
+            top: hole == null ? null : (upar ? null : math.min(hole.bottom + 14, size.height - 260)),
+            bottom: hole == null ? null : (upar ? math.max(size.height - hole.top + 14, pad.bottom + 12) : null),
+            child: hole == null ? const SizedBox.shrink() : _dabba(step, w),
+          ),
+          if (hole == null) Center(child: _dabba(step, w)),
+        ],
+      ),
+    );
+  }
+
+  Widget _dabba(GuideStep step, double w) {
+    final last = _i == _steps.length - 1;
+    return Container(
+      width: w,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 18, offset: Offset(0, 6))],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Expanded(
+              child: Text('${widget.guide.titleHi} · ${_i + 1}/${_steps.length}',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFFB44A06))),
+            ),
+            IconButton(
+              tooltip: 'फिर से सुनिए / Play again',
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.volume_up_rounded, color: Color(0xFFF00000)),
+              onPressed: () => GuideRunner.bajao(step.audio),
+            ),
+          ]),
+          Text(step.hi, style: const TextStyle(fontSize: 19, height: 1.35, fontWeight: FontWeight.w700, color: Color(0xFF14213A))),
+          const SizedBox(height: 4),
+          Text(step.en, style: const TextStyle(fontSize: 13, height: 1.3, color: Color(0xFF5A6578))),
+          const SizedBox(height: 8),
+          Row(children: [
+            TextButton(onPressed: () => widget.onBand(false), child: const Text('छोड़िए / Skip')),
+            const Spacer(),
+            if (_i > 0)
+              IconButton(tooltip: 'पीछे / Back', onPressed: _peeche, icon: const Icon(Icons.arrow_back_rounded)),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFF00000), minimumSize: const Size(96, 44)),
+              onPressed: _aage,
+              child: Text(last ? 'समझ गया ✓' : 'आगे →', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+            ),
+          ]),
+        ],
+      ),
+    );
+  }
+}
+
+class _Parda extends CustomPainter {
+  _Parda({required this.hole, required this.t, required this.rang});
+
+  final Rect? hole;
+  final double t;
+  final Color rang;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final dim = Paint()..color = const Color(0xB3000000);
+    if (hole == null) {
+      canvas.drawRect(Offset.zero & size, dim);
+      return;
+    }
+    final r = RRect.fromRectAndRadius(hole!, const Radius.circular(14));
+    final path = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(Offset.zero & size)
+      ..addRRect(r);
+    canvas.drawPath(path, dim);
+    // Dhadakta ghera
+    canvas.drawRRect(r, Paint()..color = rang..style = PaintingStyle.stroke..strokeWidth = 3);
+    final bahar = r.inflate(4 + 10 * t);
+    canvas.drawRRect(
+        bahar,
+        Paint()
+          ..color = rang.withValues(alpha: (1 - t) * 0.7)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3);
+  }
+
+  @override
+  bool shouldRepaint(_Parda old) => old.hole != hole || old.t != t;
+}
+
+// ----------------------------------------------------------------- ❓ button
+
+/// AppBar mein lagao. Screen pehli baar khule to guide apne aap chalta hai,
+/// aur dabane par kabhi bhi dobara.
+class GuideHelpButton extends StatefulWidget {
+  const GuideHelpButton({super.key, required this.guide, this.color, this.apneAap = true});
+
+  final Guide guide;
+  final Color? color;
+  final bool apneAap;
+
+  @override
+  State<GuideHelpButton> createState() => _GuideHelpButtonState();
+}
+
+class _GuideHelpButtonState extends State<GuideHelpButton> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.apneAap) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) GuideRunner.pehliBaar(context, widget.guide);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: 'मदद / Help',
+      icon: Icon(Icons.help_outline_rounded, color: widget.color ?? Colors.white),
+      onPressed: () => GuideRunner.start(context, widget.guide),
+    );
+  }
+}
+
+/// Bina AppBar wali jagah (dialog) ke liye: pehli baar khule to guide.
+class GuideAuto extends StatefulWidget {
+  const GuideAuto({super.key, required this.guide, required this.child});
+
+  final Guide guide;
+  final Widget child;
+
+  @override
+  State<GuideAuto> createState() => _GuideAutoState();
+}
+
+class _GuideAutoState extends State<GuideAuto> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) GuideRunner.pehliBaar(context, widget.guide);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}

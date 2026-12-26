@@ -1,0 +1,28 @@
+name: iPhone test IPA
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Flutter 3.44.4
+        run: |
+          git clone --depth 1 -b 3.44.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Test ID (asli com.pawanveg.user baad ke liye bachani hai)
+        run: sed -i '' 's/com\.pawanveg\.user/com.pawanveg.user.test/g' ios/Runner.xcodeproj/project.pbxproj
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign --dart-define=PANEL_URL=http://127.0.0.1:9/ --dart-define=HOME_THEME=theme_1
+      - name: IPA
+        run: |
+          mkdir Payload && cp -R build/ios/iphoneos/Runner.app Payload/
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' -c 'Print MinimumOSVersion' Payload/Runner.app/Info.plist
+          zip -qry PawanVeg-test.ipa Payload && ls -la PawanVeg-test.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ipa
+          path: PawanVeg-test.ipa
+          retention-days: 7

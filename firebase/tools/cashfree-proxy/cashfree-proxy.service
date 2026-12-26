@@ -1,0 +1,14 @@
+[Unit]
+Description=PawanVeg Cashfree proxy (static IP)
+After=network.target
+
+[Service]
+EnvironmentFile=/etc/pawanveg/cashfree-proxy.env
+ExecStart=/usr/bin/node /opt/cashfree-proxy/proxy.js
+Restart=always
+RestartSec=3
+User=nobody
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,1 @@
+{"name":"pawanveg-calling-agent","private":true,"dependencies":{"@google-cloud/speech":"^7.5.0","ws":"^8.23.2"}}

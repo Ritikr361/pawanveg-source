@@ -1,0 +1,11 @@
+{
+  "name": "pawanveg-rules-tests",
+  "private": true,
+  "description": "Firestore ke niyamon ki LOCAL jaanch (emulator par, bina deploy kiye)",
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1"
+  },
+  "dependencies": {
+    "firebase": "^12.17.1"
+  }
+}

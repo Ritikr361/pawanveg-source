@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Meta (Facebook) Ads. Ye dono values Facebook Developers console se
+         aati hain: developers.facebook.com > App > Settings > Basic.
+         App ID public hai, Client Token bhi client-side hi hai — inhe app
+         mein rakhna Meta ka apna documented tareeka hai.
+
+         App "PawanVeg User App" (business portfolio: Sachin Joshi), 10 Sep 2026.
+         PAPTO Rider ka App ID yahan kaam nahi karta — us app ka apna alag hai.
+
+         Facebook mein Android platform pehle se juda tha, par class name
+         `com.pawanveg.user.MainActivity` pada tha — GALAT. 10 Sep 2026 ko
+         theek kiya. Sahi naam:
+           Package Name : com.pawanveg.user
+           Class Name   : com.pawanvegnew.user.test.MainActivity
+         Class name applicationId se ALAG hai — namespace abhi bhi purana
+         (com.pawanvegnew.user.test) hai. Yahan andaza lagaya to tracking
+         chup-chaap fail hoti rahegi. -->
+    <string name="facebook_app_id">2897947703876778</string>
+    <string name="facebook_client_token">cbc1bb3b372972c9a38ad217d4839857</string>
+</resources>

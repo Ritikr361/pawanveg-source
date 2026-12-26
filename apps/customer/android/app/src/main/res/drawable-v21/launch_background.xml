@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    App khulte hi jo PEHLA screen aata hai (Flutter chaalu hone se pehle).
+
+    Pehle ye SAFED tha aur uske turant baad Flutter ka LAAL splash aata tha —
+    yaani har baar app kholne par ek safed jhatka dikhta tha. Ab dono laal
+    hain, isliye app seedha khulta hua lagta hai.
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/pawanveg_red" />
+
+    <item>
+        <bitmap
+            android:gravity="center"
+            android:src="@drawable/launch_logo" />
+    </item>
+</layer-list>

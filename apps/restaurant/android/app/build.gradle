@@ -1,0 +1,166 @@
+plugins {
+    id "com.android.application"
+    // START: FlutterFire Configuration
+    id 'com.google.gms.google-services'
+    // END: FlutterFire Configuration
+    id "kotlin-android"
+    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    id "dev.flutter.flutter-gradle-plugin"
+}
+
+def localProperties = new Properties()
+def localPropertiesFile = rootProject.file("local.properties")
+if (localPropertiesFile.exists()) {
+    localPropertiesFile.withReader("UTF-8") { reader ->
+        localProperties.load(reader)
+    }
+}
+
+def flutterVersionCode = localProperties.getProperty("flutter.versionCode")
+if (flutterVersionCode == null) {
+    flutterVersionCode = "1"
+}
+
+def flutterVersionName = localProperties.getProperty("flutter.versionName")
+if (flutterVersionName == null) {
+    flutterVersionName = "1.0"
+}
+
+// -- Play Store ki asli chaabi (25 Aug 2026) ------------------------------
+// `android/key.properties` mein chaabi ka rasta aur password hote hain. Wo file
+// git mein KABHI nahi jaati (dekho .gitignore).
+//
+// Chaabi wahi hai jo grahak app ki hai:
+//   Downloads\Pawanveg OLD Source Code\PAWAN VEG SOURCE CODE\JKS KEY\key.jks
+//   alias quicko_group
+//
+// 25 Aug 2026 ko jaancha gaya: is chaabi ka SHA-1
+// 1B:3E:6D:79:2A:C6:8B:5E:AF:51:1E:AF:15:09:16:F3:30:D3:40:4E bilkul wahi hai jo
+// Play par `com.pawanveg.partner` (PawanVeg for Partner) ke upload key ka hai.
+// Yaani PURANI live app isi se update hoti hai - nayi app banane ki zaroorat
+// nahi thi.
+//
+// File na mile to build TOOTEGA NAHI - bas debug chaabi se banegi, jo Play par
+// nahi chadhti. Isliye release banane se pehle ek baar dekh lena.
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file("key.properties")
+def hasReleaseKey = keystorePropertiesFile.exists()
+if (hasReleaseKey) {
+    keystorePropertiesFile.withReader("UTF-8") { reader ->
+        keystoreProperties.load(reader)
+    }
+} else {
+    println "!!  android/key.properties nahi mili - release DEBUG chaabi se banegi (Play par nahi chadhegi)"
+}
+
+
+// ── Google Maps ki key (7 Sep 2026) ───────────────────────────────────────
+// Manifest mein `YOUR_API_KEY_HERE` pada tha — purane developer ne kabhi bhara
+// hi nahi. Isliye TEENO app mein har Google map khaali grey dikhta tha, aur
+// grahak ko driver ki live location bhi nahi dikhti thi.
+//
+// Key ab `android/key.properties` ke `mapsApiKey` se aati hai (wo file git
+// mein nahi jaati). Na mile to build tootega nahi — bas map khaali rahega.
+//
+// ⚠️ Android ki maps key APK ke andar hi rehti hai, chhupayi nahi ja sakti.
+//    Usko bachane ka ek hi tarika hai: Cloud Console mein us key par
+//    "Android apps" ki rok lagana (package name + SHA-1). Bina rok ke koi bhi
+//    use nikaal kar aapke bill par chala sakta hai.
+def mapsApiKey = keystoreProperties.getProperty("mapsApiKey") ?: ""
+if (mapsApiKey.isEmpty()) {
+    println "⚠️  key.properties mein mapsApiKey nahi hai — Google map khaali rahega"
+}
+
+android {
+    namespace = "com.pawanveg.partner.test"
+    compileSdk = 36
+    ndkVersion = "29.0.14033849"
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+        coreLibraryDesugaringEnabled true
+    }
+
+    kotlinOptions {
+        jvmTarget = "11" 
+    }
+
+    defaultConfig {
+        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        // 21 Aug 2026: ab ASLI Firebase (pawanveg-official) par. `.test` hataya.
+        applicationId = "com.pawanveg.partner"
+        // You can update the following values to match your application needs.
+        // For more information, see: https://docs.flutter.dev/deployment/android#reviewing-the-gradle-build-configuration.
+        minSdk = 24
+        // 25 Aug 2026: 34 se 36. Play ne 31 August 2026 ki hadd di hai - uske baad
+        // is app ka update release hi nahi kiya ja sakta.
+        targetSdk = 36
+        versionCode = flutterVersionCode.toInteger()
+        versionName = flutterVersionName
+        testInstrumentationRunner "android.support.test.runner.AndroidJUnitRunner"
+        multiDexEnabled true
+        manifestPlaceholders += [MAPS_API_KEY: mapsApiKey]
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseKey) {
+                storeFile file(keystoreProperties.getProperty("storeFile"))
+                storePassword keystoreProperties.getProperty("storePassword")
+                keyAlias keystoreProperties.getProperty("keyAlias")
+                keyPassword keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false  // Disable minification
+            shrinkResources false  // Disable shrinking resources
+            // 25 Aug 2026: ab asli chaabi se. `key.properties` na ho to debug
+            // chaabi par lautta hai, taaki `flutter run --release` phir bhi chale.
+            signingConfig = hasReleaseKey ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+    configurations.all {
+        // card.io ko poori tarah bahar rakho.
+        //
+        // Play ne 24 Aug 2026 ko chetavni di: "Your app could crash on 16 KB
+        // devices" - aur jin libraries ka naam liya (libcardioDecider,
+        // libcardioRecognizer, libopencv_core) wo sab isi ke andar se aati hain.
+        // Ye 2015 ki library hai, 16 KB page wale naye Android phone ke hisaab se
+        // bani hi nahi, aur iska naya version bhi nahi aa raha.
+        //
+        // Upar wali `implementation` line hata dene se kaam poora nahi hota -
+        // Razorpay ka checkout SDK ise apne saath andar se kheench laata hai.
+        // Isliye yahan poore group par rok lagayi hai.
+        exclude group: 'io.card'
+
+        resolutionStrategy {
+            force 'androidx.core:core-ktx:1.13.1'
+            force 'androidx.core:core:1.13.1'
+        }
+    }
+}
+
+dependencies {
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
+    implementation platform('com.google.firebase:firebase-bom:33.2.0')
+    implementation 'com.google.android.gms:play-services-wallet:19.4.0'
+    implementation 'androidx.multidex:multidex:2.0.1'
+    implementation 'com.google.code.gson:gson:2.10.1'
+
+    // 25 Aug 2026 - teen SDK yahan se hataye gaye (wahi safai jo grahak app mein hui):
+    //
+    //   io.card:android-sdk          card scan karne wali purani library
+    //   com.tencent.mm.opensdk       WeChat - Bharat mein iska koi kaam nahi
+    //   com.foloosi:FoloosiSDK       purana 2.0.24; `foloosi_plugins` ab hata diya gaya
+    //
+    // CodeCanyon ne ye teeno app ke build.gradle mein seedha likh diye the.
+    // Pawanveg mein teeno mein se ek bhi kabhi nahi chala.
+}
+
+flutter {
+    source = "../.."
+}

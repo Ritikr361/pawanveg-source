@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Meta (Facebook) App Events — 26 Oct 2026, rider bharti ads ke liye.
+         App "PawanVeg Driver App" (developers.facebook.com, business: Sachin Joshi).
+         Android platform par Class Name: com.pawanveg.driver.test.MainActivity
+         (namespace purana hai, applicationId com.pawanvegdriver.app se ALAG —
+         galat class par tracking chup-chaap fail hoti hai). -->
+    <string name="facebook_app_id">1415983087370350</string>
+    <string name="facebook_client_token">71531881b59d14643984d42613b1ed5c</string>
+</resources>

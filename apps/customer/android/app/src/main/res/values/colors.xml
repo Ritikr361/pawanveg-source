@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Pawanveg ka brand rang. Ye wahi #F00000 hai jo Flutter ki theme mein
+        `AppThemeData.primary300` hai. Dono jagah ek jaisa rehna zaroori hai —
+        warna app khulte waqt rang badalta hua dikhega.
+    -->
+    <color name="pawanveg_red">#FFF00000</color>
+</resources>

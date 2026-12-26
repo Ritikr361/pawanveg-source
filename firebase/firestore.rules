@@ -1,0 +1,936 @@
+rules_version = '2';
+
+// ============================================================================
+//  Pawanveg — Firestore rules
+// ----------------------------------------------------------------------------
+//  Pehle CodeCanyon ka panel Firestore ko BILKUL bina kisi pehchaan ke padhta
+//  tha — na PHP mein koi token, na browser mein Firebase login. Isliye ye tabhi
+//  chalta tha jab poora database duniya ke liye khula ho.
+//
+//  Ab do cheezein badal di gayi hain:
+//    1. PHP  : FirestoreHelper service account se access token bhejta hai
+//    2. Browser: panel custom token se Firebase mein login karta hai,
+//                jisme "admin: true" ka nishaan hota hai
+//
+//  Isliye ab yahan sakht niyam lag sakte hain.
+// ============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- kaam ki chhoti madad ----
+    function signedIn()  { return request.auth != null; }
+    // Live panel (pawanveg-2o/admin) ke token mein DONO mohar hoti hain —
+    // `admin` aur `panelAdmin`. 30 Sep 2026 tak live par pade purane rules
+    // sirf `panelAdmin` dekhte the, isliye dono maante hain.
+    // `.get()` se padhte hain, warna aam user par "undefined" ka error aata hai.
+    function isAdmin() {
+      return signedIn() &&
+             (request.auth.token.get('admin', false) == true ||
+              request.auth.token.get('panelAdmin', false) == true);
+    }
+
+    // ---- Payment gateway ki settings ----
+    // Inme key aur SECRET dono pade hote hain, isliye ye anjaan aadmi ko
+    // bilkul nahi dikhni chahiye. App inhe checkout ke waqt padhta hai,
+    // yaani login ke baad — isliye login zaroori karna surakshit hai.
+    function isPaymentSetting(doc) {
+      return doc in [
+        'razorpaySettings', 'stripeSettings', 'paypalSettings', 'PaytmSettings',
+        'payFastSettings', 'payStack', 'flutterWave', 'MercadoPago',
+        'xendit_settings', 'orange_money_settings', 'midtrans_settings',
+        'mtnMomo_settings', 'phonepay_settings', 'foloosi_settings',
+        'cashfree_settings', 'paymongo_settings', 'instamojo_settings',
+        'applePaySettings',
+        // 30 Sep 2026 audit: inme bhi secret hain (SMTP ka password, purana
+        // service account ka link). App inhe login ke baad hi padhta hai.
+        'emailSetting', 'notification_setting'
+      ];
+    }
+
+    // ---- Login se pehle chahiye (splash / onboarding / maintenance check) ----
+    // Payment wali settings iska apwaad hain — unke liye login zaroori hai.
+    match /settings/{doc} {
+      allow read:  if !isPaymentSetting(doc) || signedIn();
+      allow write: if isAdmin();
+    }
+    match /currencies/{doc}  { allow read: if true;  allow write: if isAdmin(); }
+    match /on_boarding/{doc} { allow read: if true;  allow write: if isAdmin(); }
+    match /zone/{doc}        { allow read: if true;  allow write: if isAdmin(); }
+    match /cms_pages/{doc}   { allow read: if true;  allow write: if isAdmin(); }
+
+    // ========================================================================
+    //  DUKAAN AUR MENU
+    // ------------------------------------------------------------------------
+    //  PADHNA sabke liye khula hai, jaan-boojh kar. Website par grahak bina
+    //  login kiye menu dekh paana chahiye (jaise Zomato/Swiggy par dikhta hai)
+    //  — aur ye vaise bhi hamari marketing ki cheez hai, chhupane wali nahi.
+    //
+    //  LIKHNA: dukaan apni HI dukaan ka saamaan badal sakti hai.
+    //
+    //  ⚠️ YAHAN EK BADI GALTI HO CHUKI HAI — dobara mat karna:
+    //  Pehle in sabpe `allow write: if isAdmin()` tha. Sunne mein sakht lagta
+    //  hai, par isse DUKAAN KA APNA APP HI BEKAAR HO GAYA THA — working hours
+    //  save nahi hoti thi, menu mein item nahi jud'ta tha, offer nahi banta
+    //  tha, dukaan ka naam/photo nahi badalta tha. Kuch bhi save karo to app
+    //  chup-chaap atak jaata tha (loader ghoomta rehta tha), koi error bhi
+    //  saaf nahi dikhta tha.
+    //
+    //  Wajah: dukaan app aam Firebase login se chalta hai, uske paas
+    //  `admin: true` ka nishaan hota hi nahi. Woh nishaan sirf PANEL ke
+    //  custom token mein lagta hai.
+    //
+    //  Isliye ab har jagah ye dekha jaata hai ki jis dukaan ka saamaan
+    //  badla ja raha hai, wo isi aadmi ki dukaan hai ya nahi.
+    // ========================================================================
+
+    // Is aadmi ki apni dukaan ka id (uske user record se). Dukaan na ho to ''
+    function meriDukaanKaId() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('vendorID', '');
+    }
+
+    // Ye document meri hi dukaan ka hai?
+    function meriHiDukaan(doc) {
+      return signedIn() && meriDukaanKaId() != '' && doc == meriDukaanKaId();
+    }
+
+    // Is aadmi ki koi dukaan hai bhi ya nahi
+    function dukaanWala() {
+      return signedIn() && meriDukaanKaId() != '';
+    }
+
+    // DHYAN: neeche har collection mein field ka naam SEEDHA likha hai
+    // ('vendorID', 'resturant_id', 'vendorId'), kisi function ko variable
+    // bana kar nahi bheja. Firestore ke niyam bahut seedhi bhasha hain aur
+    // ismein chalaki karne par deploy ke waqt hi pata chalta hai. Lamba
+    // dikhta hai, par pakka chalta hai.
+
+    // Ye field dukaan KHUD kabhi nahi badal sakti — inme paisa aur maalikana hai.
+    //
+    //  adminCommission = hamara kitna hissa hai (dukaan ise 0 kar deti to?)
+    //  walletAmount    = dukaan ki jama kamai
+    //  author / id     = dukaan kiski hai
+    //
+    //  DHYAN: app poora document ek saath likhta hai (set), isliye ye jaanch
+    //  "value badli ya nahi" par hai — "field bheja ya nahi" par nahi.
+    //  Isi wajah se app ka updateVendor() in field ko bhejta hi nahi
+    //  (fire_store_utils.dart dekho) — warna ek round-trip mein
+    //  fix_commission number se text ban jaata tha aur ye jaanch atak jaati.
+    function paiseWaleFieldChhede() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+               .hasAny(['adminCommission', 'walletAmount', 'author', 'id']);
+    }
+
+    match /vendors/{doc} {
+      allow read:   if true;
+      // Nayi dukaan wahi bana sakta hai jo khud uska malik ban raha ho
+      allow create: if isAdmin() ||
+                       (signedIn() && request.resource.data.get('author', '') == request.auth.uid);
+      allow update: if isAdmin() || (meriHiDukaan(doc) && !paiseWaleFieldChhede() && dukaanManzooriSame());
+      allow delete: if isAdmin() || meriHiDukaan(doc);
+    }
+    // 12 Dec 2026 (A5): bina manzoori ki dukaan (`pendingZoneId` laga hai —
+    // nayaPartner.js ne chhupayi) khud ko zone mein wapas nahi daal sakti, aur
+    // `pendingZoneId` khud nahi badal/mita sakti. Manzoori ke baad server
+    // `pendingZoneId` hata deta hai — tab zone badalna pehle jaisa khula.
+    function dukaanManzooriSame() {
+      return request.resource.data.get('pendingZoneId', null) == resource.data.get('pendingZoneId', null) &&
+             (resource.data.get('pendingZoneId', '') in [null, ''] ||
+              request.resource.data.get('zoneId', '') in [null, '']);
+    }
+
+    // Menu ka saamaan — field ka naam `vendorID`
+    //
+    // update par DONO taraf jaanchte hain (purana aur naya) — warna dukaan
+    // apne item ka vendorID badal kar use kisi aur ki dukaan mein daal sakti thi.
+    match /vendor_products/{doc} {
+      allow read:   if true;
+      allow create: if isAdmin() ||
+                       (dukaanWala() && request.resource.data.get('vendorID', '') == meriDukaanKaId());
+      allow update: if isAdmin() ||
+                       (dukaanWala() &&
+                        resource.data.get('vendorID', '') == meriDukaanKaId() &&
+                        request.resource.data.get('vendorID', '') == meriDukaanKaId());
+      allow delete: if isAdmin() ||
+                       (dukaanWala() && resource.data.get('vendorID', '') == meriDukaanKaId());
+    }
+
+    // Offer/coupon — field ka naam `resturant_id` hai (spelling app mein aisi hi hai,
+    // ise theek karne par purane sabhi coupon toot jayenge, isliye chhoda hua hai)
+    match /coupons/{doc} {
+      allow read:   if true;
+      allow create: if isAdmin() ||
+                       (dukaanWala() && request.resource.data.get('resturant_id', '') == meriDukaanKaId());
+      allow update: if isAdmin() ||
+                       (dukaanWala() &&
+                        resource.data.get('resturant_id', '') == meriDukaanKaId() &&
+                        request.resource.data.get('resturant_id', '') == meriDukaanKaId());
+      allow delete: if isAdmin() ||
+                       (dukaanWala() && resource.data.get('resturant_id', '') == meriDukaanKaId());
+    }
+
+    // Story — is collection mein document ka ID hi vendorID hota hai
+    match /story/{doc} {
+      allow read:  if true;
+      allow write: if isAdmin() || meriHiDukaan(doc);
+    }
+
+    // Advertisement — field ka naam `vendorId` (chhota d, upar wale se alag hai)
+    //
+    // 27 Nov 2026: bahar ke business ke ad bhi isi collection mein hain
+    // (`advertiserType: 'bahar'`, `vendorId: ''`). Unhe SIRF admin bana sakta
+    // hai. Dukaan apne ad par 'bahar' likh deti to uska ad call/WhatsApp/link
+    // wala ban jaata — isliye dukaan ke raste par ye field mana hai.
+    match /advertisements/{doc} {
+      allow read:   if true;
+      allow create: if isAdmin() ||
+                       (dukaanWala() &&
+                        request.resource.data.get('vendorId', '') == meriDukaanKaId() &&
+                        request.resource.data.get('advertiserType', '') != 'bahar');
+      allow update: if isAdmin() ||
+                       (dukaanWala() &&
+                        resource.data.get('vendorId', '') == meriDukaanKaId() &&
+                        request.resource.data.get('vendorId', '') == meriDukaanKaId() &&
+                        request.resource.data.get('advertiserType', '') != 'bahar');
+      allow delete: if isAdmin() ||
+                       (dukaanWala() && resource.data.get('vendorId', '') == meriDukaanKaId());
+    }
+
+    // 27 Nov 2026: ad kitni baar dikha / dabaya — grahak app likhta hai, panel padhta hai.
+    // Doc id = ad ki id. Grahak sirf +1 kar sakta hai (FieldValue.increment(1)),
+    // ginti ghata ya badi rakam nahi daal sakta, aur sirf asli ad ke liye.
+    // Padhna sirf admin — business ki ginti doosre business ko nahi dikhni chahiye.
+    function adGintiSirfEk(naya, purana) {
+      return naya.keys().hasOnly(['views', 'clicks']) &&
+             naya.get('views', 0) is int && naya.get('clicks', 0) is int &&
+             naya.get('views', 0) - purana.get('views', 0) in [0, 1] &&
+             naya.get('clicks', 0) - purana.get('clicks', 0) in [0, 1];
+    }
+    match /ad_stats/{adId} {
+      allow read:   if isAdmin();
+      allow create: if signedIn() &&
+                       exists(/databases/$(database)/documents/advertisements/$(adId)) &&
+                       adGintiSirfEk(request.resource.data, {});
+      allow update: if signedIn() && adGintiSirfEk(request.resource.data, resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // Ye sirf admin ke banaye hue hain — dukaan inhe sirf padhti hai
+    match /vendor_categories/{doc}  { allow read: if true; allow write: if isAdmin(); }
+    match /vendor_attributes/{doc}  { allow read: if true; allow write: if isAdmin(); }
+    match /vendor_filters/{doc}     { allow read: if true; allow write: if isAdmin(); }
+    match /tax/{doc}                { allow read: if true; allow write: if isAdmin(); }
+    match /menu_items/{doc}         { allow read: if true; allow write: if isAdmin(); }
+
+    // ========================================================================
+    //  USERS — apna record hi badla ja sakta hai
+    // ------------------------------------------------------------------------
+    //  PADHNA: login wale sabke liye khula rakha hai, jaan-boojh kar.
+    //  Wajah: driver ko grahak ka naam/phone chahiye hota hai, dukaan ko
+    //  driver ka, chat mein dono ko ek doosre ka. Ise band karte hi ye sab
+    //  toot jayega. (Aage chahein to sirf zaroori field alag jagah rakh kar
+    //  ise bhi kasa ja sakta hai — abhi wo alag kaam hai.)
+    //
+    //  LIKHNA: sirf apna hi record. YE SABSE ZAROORI ROK HAI —
+    //  `wallet_amount` isi document par hota hai. Pehle koi bhi logged-in
+    //  aadmi kisi aur ke document par likh sakta tha, yaani apna ya kisi ka
+    //  bhi wallet jitna marzi bada kar sakta tha.
+    //
+    //  Panel (PHP) service account se chalta hai aur Cloud Function admin
+    //  SDK se — dono in niyamon se bahar hain, isliye unka kaam nahi rukega.
+    // ========================================================================
+    //
+    //  ⚠️ `vendorID` AUR `role` AADMI KHUD KABHI NAHI BADAL SAKTA
+    //
+    //  Ye sabse chupa hua chhed tha. Upar "DUKAAN AUR MENU" wale hisse mein
+    //  meriDukaanKaId() aadmi ke APNE user record ka `vendorID` padhta hai —
+    //  aur wahi record aadmi khud likh sakta tha.
+    //
+    //  Matlab koi bhi grahak apne record mein kisi bhi dukaan ka id likh deta,
+    //  aur us dukaan ka MAALIK ban jaata: menu badal/mita sakta tha, dukaan
+    //  "Band" kar sakta tha, poora vendors document DELETE kar sakta tha, aur
+    //  us dukaan ke saare order (grahak ke naam, phone, pate) padh sakta tha.
+    //
+    //  Jaanch "value badli ya nahi" par hai, "field bheja ya nahi" par nahi —
+    //  kyunki app poora user record ek saath likhta hai (dukaan ke employee ke
+    //  record mein vendorID hota hai, aur wo har save par jaata hai).
+    //
+    // ------------------------------------------------------------------------
+    //  30 Sep 2026 audit — ye field aadmi KHUD kabhi nahi likh sakta.
+    //  Inme se har ek se paisa ya pahunch milti hai:
+    //    wallet_amount                 -> apna balance
+    //    vendorID / role               -> kisi aur ki dukaan ka maalik banna
+    //    perParcelRate / driverEarningType -> earnings.js inhi se driver ki
+    //                                     kamai banata hai (5000 likho, har
+    //                                     order par 5000)
+    //    isDocumentVerify / isAutoVerify -> bina kaagaz ke driver ban jaana
+    // ------------------------------------------------------------------------
+    // ⚠️ 30 Sep 2026 ka sabak (live par 1 ghanta apps atki rahi):
+    //  App user record `set(merge)` se likhta hai, aur model gayab field ko
+    //  apne default se bhar deta hai — `isDocumentVerify` gayab ho to false,
+    //  `isAutoVerify` gayab ho to null, `role` gayab ho to 'user', `vendorID`
+    //  gayab ho to ''. `diff().affectedKeys()` ise "field badla" ginta tha aur
+    //  driver ka splash (jo har baar updateUser karta hai) atak jaata tha.
+    //  Isliye yahan "matlab badla ya nahi" dekhte hain, "key badli ya nahi" nahi.
+    function naya(k)  { return request.resource.data.get(k, null); }
+    function purana(k) { return resource.data.get(k, null); }
+    function ekJaisa(k, d) {
+      return (naya(k) == null ? d : naya(k)) == (purana(k) == null ? d : purana(k));
+    }
+    function userKePaiseYaPahunchSame() {
+      return ekJaisa('role', 'user') &&
+             ekJaisa('wallet_amount', 0) &&
+             ekJaisa('perParcelRate', null) &&
+             ekJaisa('driverEarningType', null) &&
+             ekJaisa('isDocumentVerify', false) &&
+             ekJaisa('isAutoVerify', false) &&
+             applicationStatusSahi();
+    }
+    // 12 Dec 2026 (A5): manzoori ka haal aadmi khud 'approved' nahi likh
+    // sakta. Sirf: waisa hi rahe, khaali se 'pending' (NayaPartner.shuru
+    // signup ke turant baad yahi likhta hai), ya mit jaye (purane app ka
+    // set() — mitne par bhi nayaPartner.js Auth ki taareekh se pending
+    // pehchaan leta hai).
+    function applicationStatusSahi() {
+      return naya('applicationStatus') == purana('applicationStatus') ||
+             naya('applicationStatus') == null ||
+             (purana('applicationStatus') == null && naya('applicationStatus') == 'pending');
+    }
+
+    // Nayi dukaan banane ke turant baad dukaan app apne user record par
+    // vendorID likhta hai (firebaseCreateNewVendor). Wo ek hi baar chalne
+    // diya jaata hai: pehle vendorID khaali tha, aur jis dukaan ka id likh
+    // rahe ho uska malik (author) tum khud ho.
+    function apniNayiDukaanJod() {
+      return ekJaisa('vendorID', '') ||
+             (purana('vendorID') in [null, ''] &&
+              get(/databases/$(database)/documents/vendors/$(naya('vendorID'))).data.get('author', '') == request.auth.uid);
+    }
+
+    // Naya record: wallet 0, koi payout setting nahi, aur vendorID sirf
+    // apni hi dukaan ka. Bina iske aadmi apna record MITA kar dobara bana
+    // leta — 10 lakh wallet ke saath, ya kisi aur ki dukaan ke id ke saath.
+    // (`isAutoVerify: null` app ka model hamesha bhejta hai — wo chalta hai.)
+    //
+    // 🔴 4 Oct 2026: driver aur dukaan app signup par `isAutoVerify: true`
+    // bhejte hain jab admin ne kaagaz ki jaanch BAND rakhi ho
+    // (`settings/document_verification_settings`). Pehle yahan sirf null/false
+    // chalta tha — yaani verification band hote hi naya driver aur nayi dukaan
+    // signup kar hi nahi paate the (app chupchaap aage badh jaata, user record
+    // banta hi nahi). Ab `true` tabhi chalta hai jab us role ki jaanch sach
+    // mein band ho — warna koi bhi khud ko "verified" likh leta.
+    function verificationBandHai(role) {
+      return (role == 'driver' &&
+              get(/databases/$(database)/documents/settings/document_verification_settings).data.get('isDriverVerification', true) == false) ||
+             (role == 'vendor' &&
+              get(/databases/$(database)/documents/settings/document_verification_settings).data.get('isRestaurantVerification', true) == false);
+    }
+    // 🔴 8 Oct 2026: `active` = manzoori. Pehle koi bhi driver/dukaan apne
+    // record par khud `active: true` likh kar chalu ho jaata tha (team ki
+    // jaanch bekaar). Ab naya record sirf tabhi active ban sakta hai jab admin
+    // ne us role ka auto-approve chalu rakha ho, aur baad mein `active` sirf
+    // admin (panel) badal sakta hai.
+    function autoApproveHai(role) {
+      return (role == 'driver' &&
+              get(/databases/$(database)/documents/settings/DriverNearBy).data.get('auto_approve_driver', false) == true) ||
+             (role == 'vendor' &&
+              get(/databases/$(database)/documents/settings/restaurant).data.get('auto_approve_restaurant', false) == true);
+    }
+
+    function sahiActive() {
+      return naya('active') != true ||
+             !(request.resource.data.get('role', 'customer') in ['driver', 'vendor']) ||
+             autoApproveHai(request.resource.data.get('role', 'customer'));
+    }
+
+    function sahiNayaUser() {
+      return (naya('wallet_amount') == null || naya('wallet_amount') == 0) &&
+             request.resource.data.get('role', 'customer') in ['customer', 'driver', 'vendor', 'user'] &&
+             naya('perParcelRate') == null &&
+             naya('driverEarningType') == null &&
+             (naya('isAutoVerify') in [null, false] ||
+              (naya('isAutoVerify') == true && verificationBandHai(request.resource.data.get('role', 'customer')))) &&
+             // 12 Dec 2026 (A6): `isDocumentVerify: true` bhi sirf tab jab us
+             // role ki kaagaz-jaanch sach mein band ho (driver signup tabhi
+             // true bhejta hai). Pehle koi bhi khud ko verified likh leta.
+             (naya('isDocumentVerify') in [null, false] ||
+              (naya('isDocumentVerify') == true && verificationBandHai(request.resource.data.get('role', 'customer')))) &&
+             naya('applicationStatus') in [null, 'pending'] &&
+             (naya('vendorID') in [null, ''] ||
+              get(/databases/$(database)/documents/vendors/$(naya('vendorID'))).data.get('author', '') == request.auth.uid);
+    }
+
+    // Rider ka kharcha (8 Oct 2026, functions/products/driverKharcha.js).
+    // Driver sirf apni 'pending' request bana/padh sakta hai. Status (aur
+    // isliye wallet) sirf admin badalta hai — Accept par Cloud Function
+    // wallet mein +rakam karta hai.
+    match /driver_expenses/{id} {
+      allow read:   if isAdmin() || (signedIn() && resource.data.driverId == request.auth.uid);
+      allow create: if signedIn() &&
+                       request.resource.data.driverId == request.auth.uid &&
+                       request.resource.data.status == 'pending' &&
+                       request.resource.data.amount is number &&
+                       request.resource.data.amount > 0 &&
+                       request.resource.data.amount <= 20000 &&
+                       request.resource.data.keys().hasOnly(['id', 'driverId', 'driverName', 'driverPhone', 'amount', 'note', 'photo', 'status', 'createdAt']) &&
+                       get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'driver';
+      allow update, delete: if isAdmin();
+    }
+
+    match /users/{userId} {
+      // `list` bina login ke bhi, par sirf 1 record — Google/Apple login aur
+      // "password bhool gaye" sign-in se PEHLE email se user dhoondhte hain
+      // (login_controller.dart). Isse band kiya to ~770 Google wale grahakon
+      // ka login toot jayega. Poora ilaaj app update se hoga.
+      allow get:    if signedIn();
+      allow list:   if signedIn() || request.query.limit <= 1;
+      allow create: if isAdmin() || (signedIn() && request.auth.uid == userId && sahiNayaUser() && sahiActive());
+      //
+      //  🔴 `wallet_amount` PAR AB TAALA HAI — ye sabse badi khaami thi.
+      //
+      //  Balance isi document par hota hai, aur aadmi ko apna document likhne
+      //  dena zaroori hai (naam/phone/pata). Usi ijaazat se wo apna BALANCE
+      //  bhi likh sakta tha — 10 lakh, jitna marzi.
+      //
+      //  Pehle ye taala isliye nahi lag pa raha tha kyunki app KHUD chaar
+      //  jagah wallet likhta tha (top-up, gift card lena, gift card bhunana,
+      //  order ka paisa). Taala pehle lagate to app chup-chaap toot jaata.
+      //
+      //  Ab wo chaaron kaam Cloud Function karte hain
+      //  (firebase/functions/products/wallet.js) — aur Cloud Function admin
+      //  SDK se chalta hai, yaani in niyamon se bahar hai. Isliye ab taala
+      //  lag sakta hai.
+      //
+      //  ⚠️ Kabhi app se wallet likhne ki koshish mat karna — chup-chaap fail
+      //     hoga. Naya paise wala kaam ho to Cloud Function mein banao.
+      //
+      allow update: if isAdmin() ||
+                       (signedIn() && request.auth.uid == userId &&
+                        userKePaiseYaPahunchSame() && apniNayiDukaanJod() &&
+                        (!(purana('role') in ['driver', 'vendor']) || ekJaisa('active', null)));
+      // Account mitana (Play ki shart) chalta rahega. Par jiska wallet MINUS
+      // mein hai (driver ke paas company ka COD cash) wo khud nahi mita
+      // sakta — warna mita kar dobara banao aur karz saaf.
+      allow delete: if isAdmin() ||
+                       (signedIn() && request.auth.uid == userId &&
+                        resource.data.get('wallet_amount', 0) >= 0);
+    }
+
+    // ========================================================================
+    //  ORDER — sirf usse jude log
+    // ------------------------------------------------------------------------
+    //  Order sirf wahi dekh/badal sakta hai jiska us se lena-dena hai:
+    //    - grahak       (authorID)
+    //    - dukaan       (vendor.author)
+    //    - driver       (driverID — jise order mila hua hai)
+    //    - wo driver    (driverRequestedTo — jise abhi poocha gaya hai)
+    //
+    //  DHYAN — query ka dhaancha:
+    //  Firestore har lautne wale document par ye niyam lagata hai. Isliye app
+    //  ki query aisi honi chahiye ki usme sirf allowed order hi aayein:
+    //    grahak : where authorID == apna uid        ✓ pehle se aisa hi hai
+    //    dukaan : where vendorID == apni dukaan     ✓ pehle se aisa hi hai
+    //    driver : where driverID == apna uid        ✓ pehle se aisa hi hai
+    //
+    //  Driver app ki ek query aisi NAHI thi — wo sabhi dukaanon ke order
+    //  padhti aur unhe dobara likhti thi (updateDriverOrder). Wo jugaad ab
+    //  hata diya gaya hai, tabhi ye niyam lag paye hain.
+    // ========================================================================
+    // DHYAN: yahan har field .get(naam, default) se padha jaata hai.
+    //
+    // Firestore ke niyamon mein agar aap aisa field chhoo lein jo us document
+    // mein hai hi nahi (jaise purane order mein driverID ya driverRequestedTo),
+    // to error aa jaata hai aur POORA niyam fail hokar mana kar deta hai.
+    //
+    // Pehle yahan seedha resource.data.driverID likha tha. Nateeja: dukaan
+    // apne hi order nahi padh paa rahi thi — kyunki jaanch driverID par
+    // pahunchte hi error de deti thi. Jaanch mein ye pakda gaya.
+    // DOOSRI ZAROORI BAAT — query par niyam alag tarah se lagta hai.
+    //
+    // Ek document seedha padhne par Firestore us document ko dekh kar faisla
+    // karta hai. Par LIST (query) par wo query ke chhaanne (where) ko dekhta
+    // hai: niyam usi field ki baat kare jis par query chhaanti hai, tabhi wo
+    // use surakshit maanta hai.
+    //
+    // Pehle yahan dukaan ke liye `vendor.author` dekha ja raha tha, jabki
+    // dukaan ki query `vendorID` par chhaanti hai. Nateeja: ek order seedha
+    // padhna chal jaata tha, par POORI LIST 403 de deti thi — yaani dukaan
+    // app khaali dikhti. Jaanch mein yahi pakda gaya.
+    //
+    // Isliye ab dukaan ke liye bhi `vendorID` hi dekha jaata hai, aur ye
+    // milaya jaata hai us aadmi ke apne user record se.
+    // (meriDukaanKaId() upar "DUKAAN AUR MENU" wale hisse mein banaya hua hai.)
+    function orderKaApna() {
+      return isAdmin()
+        || resource.data.get('authorID', '') == request.auth.uid
+        || resource.data.get('driverID', '') == request.auth.uid
+        || resource.data.get('driverRequestedTo', '') == request.auth.uid
+        // 14 Oct 2026: live dispatch (cloud-functions/deliveryDispatch, us-central1)
+        // order POOCHHNE par `pendingDriverId` likhta hai, `driverRequestedTo` nahi.
+        // Iske bina driver ko notification aata tha par order padh nahi paata tha
+        // — screen par khaali dabba, aur 60 sec mein order chhoot jaata tha.
+        || resource.data.get('pendingDriverId', '') == request.auth.uid
+        || (meriDukaanKaId() != '' && resource.data.get('vendorID', '') == meriDukaanKaId());
+    }
+    // ------------------------------------------------------------------------
+    //  ⚠️ ORDER PAR PAISE WALE FIELD KOI APP KABHI NAHI BADAL SAKTA
+    //
+    //  Yahan ek bahut bada chhed tha. Order ko uska grahak POORA badal sakta
+    //  tha — koi rok nahi thi. Aur do Cloud Function seedha order par likhi
+    //  rakam par bharosa karte hain:
+    //
+    //    refund.js        -> `totalAmount` jitna paisa wallet mein daal deta hai
+    //    walletCredits.js -> `cashback.cashbackValue` jitna cashback de deta hai
+    //
+    //  Matlab grahak apne 200 rupaye ke order par `totalAmount` 50000 likh
+    //  kar use "Order Cancelled" kar deta, aur 50000 uske wallet mein aa
+    //  jaate. Ye `wallet_amount` par taala lagane ke BAAD bhi chalta rehta —
+    //  kyunki paisa Cloud Function daalta hai, app nahi.
+    //
+    //  Jaanch "value badli ya nahi" par hai (diff), "field bheja ya nahi" par
+    //  nahi — kyunki teeno app `setOrder()` se POORA order dobara likhte hain.
+    // ------------------------------------------------------------------------
+    //
+    //  30 Sep 2026 audit — list lambi ki gayi. Ye sab earnings.js /
+    //  cancelSettlement.js ki kamai mein jaate hain:
+    //    doorQrPaid*        -> driver COD order ko "online" dikha kar cash rakh leta
+    //    deliveryCharge / tip_amount -> driver apni kamai badha leta
+    //    adminCommission*   -> dukaan hamara hissa 0 kar deti
+    //    products / vendor / vendorID / driverID -> daam ya maalik badalna
+    //  (driverID ko driver app accept par likhta hai — isliye wo neeche
+    //   alag se khula hai, sirf "khaali -> apna uid".)
+    // ⚠️ Teeno app order POORA `set()` karte hain (merge nahi), model ke
+    //  zariye. Model kuch field "sudhaar" deta hai — khaali deliveryCharge ko
+    //  "0.0", gayab ko null — aur jo field model mein hai hi nahi (jaise
+    //  server ka `hataayeGayeItem`) wo MIT jaata hai. 30 Sep ko seedha diff()
+    //  lagaya tha to dukaan/driver ka accept hi atak gaya. Isliye:
+    //    - jo field model jaisa-ka-taisa lautata hai -> barabar hona chahiye
+    //    - rakam (deliveryCharge, tip) -> BADH nahi sakti (ghatna/"0.0" chalta)
+    //    - doorQrPaid -> false se true nahi ho sakta (server hi karta hai)
+    //  `products`, `vendor`, `cashback`, `taxSetting` model mein bante-bigadte
+    //  hain, isliye rules unhe nahi pakad sakte — unka hisaab server
+    //  (earnings.js / walletCredits.js) ko khud se jaanchna hoga.
+    function paisa(v) { return (v == null || v == '') ? 0.0 : float(v); }
+    function rakamNahiBadhi(k) { return paisa(naya(k)) <= paisa(purana(k)) + 0.001; }
+    function orderKePaiseWaleFieldChhede() {
+      return !(naya('totalAmount') == purana('totalAmount') &&
+               naya('payment_method') == purana('payment_method') &&
+               naya('authorID') == purana('authorID') &&
+               naya('vendorID') == purana('vendorID') &&
+               naya('adminCommission') == purana('adminCommission') &&
+               naya('adminCommissionType') == purana('adminCommissionType') &&
+               naya('couponId') == purana('couponId') &&
+               naya('discount') == purana('discount') &&
+               rakamNahiBadhi('deliveryCharge') &&
+               rakamNahiBadhi('tip_amount') &&
+               // 12 Dec 2026 (A2): teeno app ka OrderModel ye field jaise-ke-
+               // taise lautata hai, isliye poora set() bhi barabar hi likhta hai
+               ekJaisa('specialDiscount', null) &&
+               ekJaisa('platformFee', null) &&
+               ekJaisa('taxScope', null) &&
+               ekJaisa('subTotal', null) &&
+               ekJaisa('totalTax', null) &&
+               ekJaisa('couponCode', null) &&
+               ekJaisa('takeAway', null) &&
+               ekJaisa('isFreeDelivery', false) &&
+               // A4: Razorpay ki pehchaan sirf create par; baad mein sirf mit
+               // sakti hai (app ka model ise jaanta nahi, set() mita deta hai)
+               (naya('razorpay_payment_id') == null || naya('razorpay_payment_id') == purana('razorpay_payment_id')) &&
+               (naya('razorpay_order_id') == null || naya('razorpay_order_id') == purana('razorpay_order_id')) &&
+               (naya('razorpay_signature') == null || naya('razorpay_signature') == purana('razorpay_signature')) &&
+               (naya('doorQrPaid') != true || purana('doorQrPaid') == true) &&
+               (naya('hataayeGayeItem') == null || naya('hataayeGayeItem') == purana('hataayeGayeItem')) &&
+               // pendingDriverId sirf server likhta hai; app use sirf hata sakta hai
+               // (accept par null). Warna grahak apna naam likh kar driverID le leta.
+               (naya('pendingDriverId') == null || naya('pendingDriverId') == purana('pendingDriverId')));
+      // `itemHatao` jaan-boojh kar khula hai — dukaan "Koi item nahi hai?"
+      // se wahi likhti hai, aur jaanch orderItemRemoval.js server par karta hai.
+    }
+
+    // Order khatam ho chuka ho to uska status koi app wapas nahi badal sakta.
+    //
+    // Teeno app order ki PURANI copy se poora order dobara likhte hain
+    // (setOrder / updateOrder). Grahak ne cancel kiya, refund chala gaya —
+    // aur dukaan/driver ki khuli screen ne "Accept"/"Picked" daba diya to
+    // order zinda ho jaata tha: dukaan aur driver ko bhi paisa, grahak ke
+    // paas refund bhi.
+    function orderKhatamHo() {
+      return resource.data.get('status', '') in
+             ['Order Cancelled', 'Order Rejected', 'Order Completed'];
+    }
+    function statusBadla() {
+      return request.resource.data.get('status', '') != resource.data.get('status', '');
+    }
+
+    // App kabhi field chhod deta hai, kabhi `null` likhta hai, kabhi '' —
+    // teeno ka matlab "khaali".
+    function khaali(v) { return v == null || v == ''; }
+
+    // `driverID` kaun badal sakta hai:
+    //   - driver: khaali se APNA uid (accept)
+    //   - us order ki dukaan: koi bhi (apna driver bhejna — self delivery)
+    // Driver kisi aur ka naam nahi likh sakta, na kisi aur ko hata sakta.
+    //
+    // 4 Oct 2026: "khaali se apna uid" sirf us driver ke liye jise server ne
+    // order POOCHHA hai (`driverRequestedTo`). Pehle grahak bhi apne hi order
+    // par apna uid driverID mein likh sakta tha — aur `driverID` hone se
+    // cancelSettlement.js "khana ban chuka tha" maan kar dukaan ko kamai de
+    // deta hai.
+    function driverIdSahi() {
+      return request.resource.data.get('driverID', '') == resource.data.get('driverID', '')
+          || (khaali(resource.data.get('driverID', '')) &&
+              request.resource.data.get('driverID', '') == request.auth.uid &&
+              (resource.data.get('driverRequestedTo', '') == request.auth.uid ||
+               resource.data.get('pendingDriverId', '') == request.auth.uid))
+          || (meriDukaanKaId() != '' && resource.data.get('vendorID', '') == meriDukaanKaId());
+    }
+
+    // Grahak apna order SIRF cancel kar sakta hai — aur wo bhi sirf tab
+    // tak jab tak dukaan ne accept nahi kiya ("Order Placed").
+    //
+    // Pehle kisi bhi status se cancel ho jaata tha — "Order Completed" ke
+    // baad bhi. Prepaid order par refund.js poora paisa lauta deta aur
+    // cancelSettlement.js driver ko dobara deta. Grahak ke app mein cancel
+    // ka button bhi sirf "Order Placed" par dikhta hai.
+    //
+    // 4 Oct 2026: grahak `cancelFoodMade` bhi nahi chhoo sakta. Wo "khana ban
+    // chuka tha" ka nishaan hai — usse cancelSettlement.js dukaan aur driver
+    // ko PawanVeg ki jeb se paisa deta hai. Sirf dukaan/panel likhte hain.
+    // (itemHatao bhi — wo sirf dukaan ka "Koi item nahi hai?" hai.)
+    function grahakKaSahiStatus() {
+      return ekJaisa('cancelFoodMade', false) &&
+          naya('itemHatao') == null &&
+          (!statusBadla()
+          || (resource.data.get('status', '') == 'Order Placed' &&
+              request.resource.data.get('status', '') == 'Order Cancelled'));
+    }
+
+    // Order ka `authorID` HAMESHA grahak hota hai — dukaan ya driver kabhi
+    // nahi. Isliye itni jaanch kaafi hai.
+    //
+    // (Yahan jaan-boojh kar meriDukaanKaId() nahi bulaya — wo ek extra
+    //  document read hai, aur ye jaanch har order update par chalti hai.)
+    function orderKaGrahakHi() {
+      return resource.data.get('authorID', '') == request.auth.uid;
+    }
+
+    // 12 Dec 2026 (A2): "Order Completed" (kamai + cashback chalte hain) sirf
+    //   - order ka driver (driver app: deliver_order_controller), ya
+    //   - dukaan, sirf TAKEAWAY order par (home_screen.dart — grahak khud le gaya)
+    // Dukaan apne delivery order ko seedha "Completed" nahi kar sakti.
+    // ("In Transit" dukaan bhi likhti hai — apna driver bhejte waqt — isliye
+    //  wahan rok nahi.)
+    function completeKaHaq() {
+      return !(statusBadla() && request.resource.data.get('status', '') == 'Order Completed')
+          || resource.data.get('driverID', '') == request.auth.uid
+          || (resource.data.get('takeAway', false) == true &&
+              meriDukaanKaId() != '' && resource.data.get('vendorID', '') == meriDukaanKaId());
+    }
+
+    match /restaurant_orders/{orderId} {
+      allow read:   if signedIn() && orderKaApna();
+      // Naya order sirf wahi grahak bana sakta hai jo khud usme likha ho,
+      // aur hamesha "Order Placed" se shuru hota hai. Seedha "Order
+      // Cancelled" (refund.js -> nakli refund) ya "Order Completed"
+      // (cashback + kamai) wala order banana band. Driver bhi pehle se
+      // nahi likha ja sakta.
+      allow create: if isAdmin() ||
+                       (signedIn() &&
+                        request.resource.data.get('authorID', '') == request.auth.uid &&
+                        request.resource.data.get('status', '') == 'Order Placed' &&
+                        khaali(request.resource.data.get('driverID', '')) &&
+                        request.resource.data.get('cancelFoodMade', null) in [null, false] &&
+                        // 12 Dec 2026 (A1): server ke field order BANTE waqt nahi.
+                        // `itemHatao` create par likh kar ₹50,000 ke order ka
+                        // "farak" wallet mein le jaana band.
+                        naya('itemHatao') == null &&
+                        naya('hataayeGayeItem') == null &&
+                        naya('itemHataneKaWaqt') == null &&
+                        naya('doorQrPaid') in [null, false] &&
+                        khaali(naya('pendingDriverId')) &&
+                        khaali(naya('cancelFault')) &&
+                        naya('autoCancelBy') == null);
+      allow update: if isAdmin() ||
+                       (signedIn() && orderKaApna() &&
+                        !orderKePaiseWaleFieldChhede() &&
+                        driverIdSahi() &&
+                        !(orderKhatamHo() && statusBadla()) &&
+                        completeKaHaq() &&
+                        (!orderKaGrahakHi() || grahakKaSahiStatus()));
+      allow delete: if isAdmin();
+    }
+
+    // ========================================================================
+    //  PAISE ka hisaab — sirf apna
+    // ------------------------------------------------------------------------
+    //  Inme kis-kisne kitna kamaya/nikala ye sab hota hai. Likhna kisi ke
+    //  liye khula nahi — ye Cloud Function aur panel karte hain, jo in
+    //  niyamon se bahar hain.
+    // ========================================================================
+    match /wallet/{docId} {
+      allow read:  if signedIn() && (isAdmin() || resource.data.get('user_id', '') == request.auth.uid);
+      allow write: if isAdmin();
+    }
+    match /payouts/{docId} {
+      // Dukaan app payout ki list DUKAAN ke id se dhoondhta hai (restaurant
+      // fire_store_utils.dart:728), malik ke uid se nahi — dono chalte hain.
+      allow read:  if signedIn() && (isAdmin() || resource.data.get('vendorID', '') == request.auth.uid ||
+                                     (meriDukaanKaId() != '' && resource.data.get('vendorID', '') == meriDukaanKaId()));
+      allow write: if isAdmin();
+    }
+    match /driver_payouts/{docId} {
+      allow read:  if signedIn() && (isAdmin() || resource.data.get('driverID', '') == request.auth.uid);
+      allow write: if isAdmin();
+    }
+
+    // ========================================================================
+    //  DARWAZE PAR BANA QR — sirf padhne ke liye, likhna kabhi nahi
+    // ------------------------------------------------------------------------
+    //  COD order par grahak online dena chahe to `doorQrCreate` yahan ek
+    //  record banata hai. Driver ki screen isi document ko sunti hai — paisa
+    //  aate hi `status: 'paid'` ho jaata hai aur tick lag jaata hai.
+    //
+    //  🔴 LIKHNE KA HAQ KISI APP KO NAHI. "Paisa aa gaya" ka faisla sirf
+    //  Razorpay ka hai (webhook ya `doorQrCheck` se) — warna driver apne app
+    //  se hi `paid` likh kar bina paise ke order poora kar leta.
+    // ========================================================================
+    match /door_payments/{docId} {
+      allow read:  if signedIn() && (isAdmin() || resource.data.get('driverID', '') == request.auth.uid);
+      allow write: if isAdmin();
+    }
+
+    // ========================================================================
+    //  BAAKI COLLECTION — login zaroori
+    // ------------------------------------------------------------------------
+    //  DHYAN — YAHAN EK BADI GALTI HO CHUKI HAI, DOBARA MAT KARNA:
+    //
+    //  Pehle yahan ye likha tha:
+    //      match /{document=**} { allow read, write: if signedIn(); }
+    //
+    //  Ye "khula patta" har document par lagta hai — order, users, wallet,
+    //  sab par. Aur Firestore ka niyam hai: agar KOI EK bhi match block
+    //  ijaazat de de, to kaam ho jaata hai. Upar ke saare sakht niyam isi
+    //  wajah se BEKAAR pade the — jaanch mein grahak SABKA wallet padh le
+    //  raha tha aur kisi aur ka user record bhi badal le raha tha.
+    //
+    //  Isliye ab har collection ka naam alag se likha hai. Nayi collection
+    //  banao to yahan uska naam JODNA ZAROORI hai — warna wo band rahegi.
+    //  Ye jaan-boojh kar aisa hai: bhoolne par cheez band hogi, khuli nahi.
+    // ========================================================================
+
+    // Grahak/driver/dukaan sab ise padhte-likhte hain. Inme paisa ya kisi ki
+    // niji jaankari nahi hai, isliye login hi kaafi hai.
+    //
+    // Chat ke message sub-collection mein hote hain (`chat/<id>/thread/...`),
+    // isliye `{document=**}`. Pehle yahan sirf `/chat/{doc}` tha aur
+    // chat_driver / chat_restaurant / thread the hi nahi — ye file live par
+    // jaati to teeno app ki chat band ho jaati. (30 Sep 2026 ko pakda.)
+    match /chat/{doc}/{rest=**}            { allow read, write: if signedIn(); }
+    match /chat_driver/{doc}/{rest=**}     { allow read, write: if signedIn(); }
+    match /chat_restaurant/{doc}/{rest=**} { allow read, write: if signedIn(); }
+    match /chat_admin/{doc}/{rest=**}      { allow read, write: if signedIn(); }
+    match /thread/{doc}/{rest=**}          { allow read, write: if signedIn(); }
+    match /notifications/{doc}         { allow read, write: if signedIn(); }
+    match /favorite_item/{doc}         { allow read, write: if signedIn(); }
+    match /favorite_restaurant/{doc}   { allow read, write: if signedIn(); }
+    match /foods_review/{doc}          { allow read, write: if signedIn(); }
+    match /booked_table/{doc}          { allow read, write: if signedIn(); }
+
+    // Cashback kitni baar liya — isi ginti se "ek grahak ek hi baar" ki hadd
+    // lagti hai. Pehle grahak apni entry MITA kar hadd dobara khol sakta tha.
+    // Ab: grahak sirf apni nayi entry bana sakta hai; mitana sirf dukaan
+    // (order reject par — restaurant fire_store_utils.dart) ya admin.
+    match /cashback_redeem/{doc} {
+      allow read:   if isAdmin() || dukaanWala() ||
+                       (signedIn() && resource.data.get('userId', '') == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.get('userId', '') == request.auth.uid;
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || dukaanWala();
+    }
+    // ------------------------------------------------------------------------
+    //  Gift card — ab sirf APNE card dikhte hain
+    //
+    //  Pehle yahan `allow read, write: if signedIn()` tha. Matlab koi bhi
+    //  logged-in aadmi SAARE gift card ke code aur PIN padh sakta tha, aur
+    //  unhe apne wallet mein bhun sakta tha. Ye seedha paisa churane ka
+    //  rasta tha.
+    //
+    //  Ab card banana aur bhunana dono Cloud Function karta hai
+    //  (giftCardBuyWithWallet / giftCardRedeem) — wo in niyamon se bahar hai.
+    //  Isliye yahan sirf "apna card dekhna" ki ijaazat kaafi hai.
+    // ------------------------------------------------------------------------
+    match /gift_purchases/{doc} {
+      allow read:  if isAdmin() || (signedIn() && resource.data.get('userid', '') == request.auth.uid);
+      allow write: if isAdmin();
+    }
+    // Referral — document ka id = us aadmi ka uid. Code se dhoondhna
+    // (signup par) sabke liye chahiye, par likhna sirf apna.
+    // 4 Oct 2026: `referralBy` (kisne bulaya) signup par EK baar likha jaata
+    // hai, baad mein badal nahi sakta, aur khud ko nahi likh sakte — warna
+    // grahak pehle order se pehle apna ya dost ka uid daal kar referral ka
+    // paisa dila leta (walletCredits.js usi ko deta hai).
+    match /referral/{uid} {
+      allow read:   if signedIn();
+      allow create: if isAdmin() ||
+                       (signedIn() && request.auth.uid == uid &&
+                        request.resource.data.get('referralBy', '') != uid);
+      allow update: if isAdmin() ||
+                       (signedIn() && request.auth.uid == uid &&
+                        ekJaisa('referralBy', '') && ekJaisa('referralCode', ''));
+      allow delete: if isAdmin() || (signedIn() && request.auth.uid == uid);
+    }
+
+    // Driver/dukaan ke kaagaz — document ka id = uska apna uid
+    match /documents_verify/{uid} {
+      allow read, write: if isAdmin() || (signedIn() && request.auth.uid == uid);
+    }
+
+    // 🔴 Bank / UPI ki details. Pehle har login wala SAB ki padh sakta tha
+    // aur kisi driver ki details ki jagah apni daal sakta tha — agla payout
+    // uske khaate mein. Ab sirf apni.
+    match /withdraw_method/{doc} {
+      allow read:   if isAdmin() || (signedIn() && resource.data.get('userId', '') == request.auth.uid);
+      allow create: if isAdmin() || (signedIn() && request.resource.data.get('userId', '') == request.auth.uid);
+      allow update: if isAdmin() ||
+                       (signedIn() && resource.data.get('userId', '') == request.auth.uid &&
+                        request.resource.data.get('userId', '') == request.auth.uid);
+      allow delete: if isAdmin() || (signedIn() && resource.data.get('userId', '') == request.auth.uid);
+    }
+
+    match /subscription_history/{doc} {
+      allow read:   if isAdmin() || (signedIn() && resource.data.get('user_id', '') == request.auth.uid);
+      allow create: if isAdmin() || (signedIn() && request.resource.data.get('user_id', '') == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+    match /support_user/{doc}/{rest=**} { allow read, write: if signedIn(); }
+
+    // Sirf padhne wali cheezein — inhe app dikhata hai, badalta admin hai
+    match /cashback/{doc}              { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /gift_cards/{doc}            { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /documents/{doc}             { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /review_attributes/{doc}     { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /dynamic_notification/{doc}  { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /email_templates/{doc}       { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /subscription_plans/{doc}    { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /admin_products/{doc}        { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /vendor_employee_roles/{doc} { allow read: if signedIn(); allow write: if isAdmin(); }
+
+    // ------------------------------------------------------------------------
+    //  Order ka waqt-hisaab — kis status par kab pahuncha
+    //
+    //  Isse ye report banti hai ki dukaan ne order kitni der mein accept kiya,
+    //  yaani order ka alert sach mein kaam kar raha hai ya nahi.
+    //
+    //  Ye SIRF Cloud Function likhta hai (orderTimings.js). Wo admin SDK se
+    //  chalta hai aur in niyamon se bahar hai, isliye yahan likhna kisi ke
+    //  liye khula nahi — app ise chhue hi na.
+    //
+    //  Padhna sirf admin (panel/report) ke liye. Ismein kaam ki koi niji
+    //  jaankari nahi hai, par ye hamara andar ka hisaab hai — grahak ya
+    //  dukaan ko dikhane ki zaroorat nahi.
+    // ------------------------------------------------------------------------
+    match /order_timings/{doc}         { allow read: if isAdmin(); allow write: if isAdmin(); }
+
+    // ------------------------------------------------------------------------
+    //  ORDER_LOSSES — cancel par Pawanveg ne kitna nuksaan bhara (2 Sep 2026)
+    // ------------------------------------------------------------------------
+    //  Grahak parcel na le to dukaan aur driver ko paisa Pawanveg apni jeb se
+    //  deta hai (`functions/products/cancelSettlement.js`). Uska hisaab yahan
+    //  likha jaata hai.
+    //
+    //  LIKHNA: koi nahi. Sirf Cloud Function likhta hai, aur wo admin SDK se
+    //  chalta hai — in niyamon se bahar. App ya panel ko likhne ki zaroorat
+    //  hai hi nahi.
+    //
+    //  PADHNA: sirf admin. Ye company ka apna nuksaan hai — dukaan ya driver
+    //  ko ye aankda dikhane ki koi wajah nahi.
+    // ------------------------------------------------------------------------
+    match /order_losses/{doc}          { allow read: if isAdmin(); allow write: if false; }
+    // 12 Dec 2026: order ke paise ki pakki copy (orderPaisa.js) aur rok ki
+    // hui kamai (earnings.js kamaiRoko) — sirf server likhta hai
+    match /order_paisa/{doc}           { allow read: if isAdmin(); allow write: if false; }
+    match /kamai_ruki/{doc}            { allow read: if isAdmin(); allow write: if false; }
+
+    // Panel ki apni jaanch wali collection — sirf admin
+    match /_helper_test/{doc}          { allow read, write: if isAdmin(); }
+
+    // ------------------------------------------------------------------------
+    //  live_sessions — grahak app abhi kis screen par hai (8 Oct 2026)
+    //  App: customer/lib/utils/live_track.dart. Padhta: Master Admin (service
+    //  account) — isliye app ke liye padhna band.
+    //
+    //  LIKHNA bina login ke bhi khula hai, jaan-boojh kar: sabse zyada grahak
+    //  OTP par atakte hain, aur tab tak unke paas login hota hi nahi. Isliye
+    //  pehra field par hai — sirf yahi field, chhota size, aur uid ya to khaali
+    //  ho ya khud ka. Isme koi paisa ya order nahi, bas support ki jaankari.
+    //  App mein naya field jodo to yahan `hasOnly` mein bhi jodna, warna poori
+    //  likhai chup-chaap fail hogi.
+    // ------------------------------------------------------------------------
+    match /live_sessions/{id} {
+      allow read: if isAdmin();
+      allow delete: if isAdmin();
+      allow create, update: if isAdmin() || (
+        id.size() >= 20 && id.size() <= 64
+        && request.resource.data.keys().hasOnly(['installId', 'uid', 'phone',
+             'appVersion', 'appBuild', 'platform', 'online', 'lastSeen',
+             'startedAt', 'screen', 'screenAt', 'cartCount', 'cartTotal',
+             'cartVendor', 'events'])
+        && request.resource.data.installId == id
+        && request.resource.data.uid is string
+        && (request.resource.data.uid == ''
+            || (signedIn() && request.resource.data.uid == request.auth.uid))
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() <= 20
+        && request.resource.data.events is list
+        && request.resource.data.events.size() <= 20
+        && request.resource.data.get('screen', '').size() <= 120
+      );
+    }
+
+    // Sirf ADMIN ke liye khula patta. Isse kisi aam user ko kuch nahi milta
+    // (upar wali galti "signedIn()" wale patte ki thi). Panel ko iski
+    // zaroorat hai — wo 50 collection padhta hai (order_transactions,
+    // driver_users, razorpay_intents, daily_reports ...), jinka naam
+    // yahan alag se likha hi nahi.
+    // ------------------------------------------------------------------
+    //  Khelo & Jeeto + Creator Club (16 Oct 2026) — KHELO-DATA.md
+    //  Coins / reel sirf server (functions/products/khelo.js) likhta hai.
+    //  Grahak sirf apna padh sakta hai. Panel (admin) sab — neeche wala niyam.
+    // ------------------------------------------------------------------
+    match /khelo_settings/{doc} {
+      allow read: if true;
+    }
+    match /khelo_wallet/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+    }
+    match /khelo_ledger/{id} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+    match /khelo_redemptions/{id} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+    match /creator_reels/{id} {
+      allow read: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
+    //  Driver Mission & Inaam (16 Oct 2026) — functions/products/driverMission.js
+    //  Ginti aur inaam sirf server likhta hai; driver app sirf padhta hai.
+    //  driver_mission sab driver padh sakte hain (hafte ke top 3 ki list —
+    //  isme sirf naam aur ginti hai). Approve/Reject panel (admin) karta hai.
+    // ------------------------------------------------------------------
+    match /driver_mission_settings/{doc} {
+      allow read: if signedIn();
+    }
+    match /driver_mission/{driverId} {
+      allow read: if signedIn();
+    }
+    match /driver_inaam/{id} {
+      allow read: if signedIn() && resource.data.driverId == request.auth.uid;
+    }
+
+    match /{document=**} {
+      allow read, write: if isAdmin();
+    }
+  }
+}

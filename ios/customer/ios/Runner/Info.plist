@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+	<dict>
+		<key>ITSAppUsesNonExemptEncryption</key>
+		<false />
+		<key>CADisableMinimumFrameDurationOnPhone</key>
+		<true />
+		<key>CFBundleDevelopmentRegion</key>
+		<string>$(DEVELOPMENT_LANGUAGE)</string>
+		<key>CFBundleDisplayName</key>
+		<string>PawanVeg</string>
+		<key>CFBundleExecutable</key>
+		<string>$(EXECUTABLE_NAME)</string>
+		<key>CFBundleIdentifier</key>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+		<key>CFBundleInfoDictionaryVersion</key>
+		<string>6.0</string>
+		<key>CFBundleName</key>
+		<string>PawanVeg</string>
+		<key>CFBundlePackageType</key>
+		<string>APPL</string>
+		<key>CFBundleShortVersionString</key>
+		<string>$(MARKETING_VERSION)</string>
+		<key>CFBundleSignature</key>
+		<string>????</string>
+		<key>CFBundleURLTypes</key>
+		<array>
+			<dict>
+				<key>CFBundleTypeRole</key>
+				<string>Editor</string>
+				<key>CFBundleURLSchemes</key>
+				<array>
+					<string>fb2897947703876778</string>
+				</array>
+			</dict>
+			<dict>
+				<key>CFBundleTypeRole</key>
+				<string>Editor</string>
+				<key>CFBundleURLSchemes</key>
+				<array>
+					<string>app-1-328182915401-ios-3e2d6d06bf1dbd53f0ba98</string>
+				</array>
+			</dict>
+		</array>
+		<key>CFBundleVersion</key>
+		<string>$(CURRENT_PROJECT_VERSION)</string>
+		<key>FacebookAppID</key>
+		<string>2897947703876778</string>
+		<!-- TEST: nakli token, sirf crash rokne ko. Release se pehle asli lagana hai -->
+		<key>FacebookClientToken</key>
+		<string>TEST_ONLY_NOT_REAL</string>
+		<key>FacebookDisplayName</key>
+		<string>PawanVeg</string>
+		<key>FacebookAutoLogAppEventsEnabled</key>
+		<false />
+		<key>FacebookAdvertiserIDCollectionEnabled</key>
+		<false />
+		<key>LSApplicationQueriesSchemes</key>
+		<array>
+			<string>tez</string>
+			<string>gpay</string>
+			<string>phonepe</string>
+			<string>paytmmp</string>
+			<string>upi</string>
+			<string>bhim</string>
+			<string>credpay</string>
+			<string>whatsapp</string>
+			<string>tel</string>
+			<string>comgooglemaps</string>
+		</array>
+		<key>LSRequiresIPhoneOS</key>
+		<true />
+		<key>NSAppTransportSecurity</key>
+		<dict>
+			<key>NSAllowsArbitraryLoads</key>
+			<true />
+		</dict>
+		<key>NSCameraUsageDescription</key>
+		<string>PawanVeg uses the camera to take photos you share in chat, reviews and your profile, and to scan QR codes.</string>
+		<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+		<string>PawanVeg uses your location to show nearby restaurants and deliver to your address.</string>
+		<key>NSLocationAlwaysUsageDescription</key>
+		<string>PawanVeg uses your location to show nearby restaurants and deliver to your address.</string>
+		<key>NSLocationWhenInUseUsageDescription</key>
+		<string>PawanVeg uses your location to show nearby restaurants and deliver to your address.</string>
+		<key>NSMicrophoneUsageDescription</key>
+		<string>PawanVeg uses the microphone for voice search and when you record a video to share.</string>
+		<key>NSSpeechRecognitionUsageDescription</key>
+		<string>This app uses speech recognition to convert your speech into text for searching
+			restaurants and products.</string>
+		<key>NSPhotoLibraryUsageDescription</key>
+		<string>PawanVeg lets you choose photos to share in chat, reviews and your profile.</string>
+		<key>UIApplicationSupportsIndirectInputEvents</key>
+		<true />
+		<key>UIBackgroundModes</key>
+		<array>
+			<string>fetch</string>
+			<string>remote-notification</string>
+		</array>
+		<key>UILaunchStoryboardName</key>
+		<string>LaunchScreen</string>
+		<key>UIMainStoryboardFile</key>
+		<string>Main</string>
+		<key>UISupportedInterfaceOrientations</key>
+		<array>
+			<string>UIInterfaceOrientationPortrait</string>
+		</array>
+		<key>UISupportedInterfaceOrientations~ipad</key>
+		<array>
+			<string>UIInterfaceOrientationPortrait</string>
+			<string>UIInterfaceOrientationPortraitUpsideDown</string>
+			<string>UIInterfaceOrientationLandscapeLeft</string>
+			<string>UIInterfaceOrientationLandscapeRight</string>
+		</array>
+	</dict>
+</plist>

@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PawanVeg Calling Agent — Demo</title>
+<style>
+  :root { --red:#F00000; --ink:#1d1d1f; --muted:#6b6b70; --line:#e6e6ea; --bg:#f6f6f8; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, "Segoe UI", "Noto Sans Devanagari", sans-serif; background:var(--bg); color:var(--ink); }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; font-size: 14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:16px; }
+  .order b { color: var(--red); }
+  .order ul { margin: 8px 0 0; padding-left: 18px; }
+  .controls { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  button { font: inherit; border:0; border-radius:999px; padding:12px 22px; cursor:pointer; font-weight:600; }
+  .call { background:#16a34a; color:#fff; }
+  .end { background:#dc2626; color:#fff; }
+  .mic { background:var(--ink); color:#fff; }
+  button:disabled { opacity:.4; cursor:default; }
+  .status { font-size:14px; color:var(--muted); }
+  .chat { display:flex; flex-direction:column; gap:8px; min-height: 120px; }
+  .msg { max-width: 85%; padding:10px 14px; border-radius:14px; line-height:1.5; }
+  .bot { background:#fff0f0; align-self:flex-start; border:1px solid #ffd6d6; }
+  .you { background:#eef4ff; align-self:flex-end; border:1px solid #d6e4ff; }
+  .meta { font-size:11px; color:var(--muted); margin-top:4px; }
+  .result { font-size:18px; font-weight:700; }
+  .ok { color:#16a34a; } .no { color:#dc2626; } .wait { color:#b45309; }
+  input[type=text] { flex:1; min-width: 200px; font: inherit; padding:11px 14px; border:1px solid var(--line); border-radius:999px; }
+  .note { font-size:12px; color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>PawanVeg Calling Agent</h1>
+  <p class="sub">Demo — aap <b>dukaan wale</b> ho. Bot aapko naya order sunayega, aap bolkar jawab do.</p>
+
+  <div class="card order" id="order">Order load ho raha hai…</div>
+
+  <div class="card">
+    <div class="controls">
+      <button class="call" id="callBtn">📞 Call shuru karo</button>
+      <button class="end" id="endBtn" disabled>Call kaato</button>
+      <span class="status" id="status">Taiyar</span>
+    </div>
+  </div>
+
+  <div class="card chat" id="chat"></div>
+
+  <div class="card">
+    <div class="controls">
+      <button class="mic" id="micBtn" disabled>🎤 Bolo</button>
+      <input type="text" id="typeBox" placeholder="…ya yahan likh kar Enter dabao" disabled>
+    </div>
+    <p class="note">Mic Chrome mein chalta hai. Bot ke bolne ke baad mic apne aap chalu hota hai.</p>
+  </div>
+
+  <div class="card" id="resultCard" style="display:none">
+    <div class="result" id="result"></div>
+    <div class="note" id="resultNote"></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let history = [];
+let live = false;
+let rec = null;
+let audio = null;
+
+fetch('/api/order').then(r => r.json()).then(o => {
+  $('order').innerHTML = '';
+  const t = document.createElement('div');
+  t.innerHTML = '<b>Naya order ' + o.id + '</b> — ' + o.dukaan;
+  const ul = document.createElement('ul');
+  o.items.forEach(i => { const li = document.createElement('li'); li.textContent = i.ginti + ' × ' + i.naam + ' (₹' + i.daam + ')'; ul.appendChild(li); });
+  const f = document.createElement('div');
+  f.style.marginTop = '8px';
+  f.textContent = 'Kul ₹' + o.kul + ' · ' + o.payment + ' · ' + o.grahak + ', ' + o.pata;
+  $('order').append(t, ul, f);
+});
+
+function likho(kaun, text, meta) {
+  const d = document.createElement('div');
+  d.className = 'msg ' + kaun;
+  d.textContent = text;
+  if (meta) { const m = document.createElement('div'); m.className = 'meta'; m.textContent = meta; d.appendChild(m); }
+  $('chat').appendChild(d);
+  d.scrollIntoView({ behavior: 'smooth', block: 'end' });
+}
+
+function setStatus(s) { $('status').textContent = s; }
+
+async function turn() {
+  setStatus('Bot soch raha hai…');
+  $('micBtn').disabled = true; $('typeBox').disabled = true;
+  const r = await fetch('/api/turn', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ history }) });
+  const j = await r.json();
+  if (!r.ok) { setStatus('Gadbad: ' + j.error); return; }
+  if (!history.length) history.push({ role: 'user', content: '(The restaurant owner picked up the phone and said: "हैलो?")' });
+  history.push({ role: 'assistant', content: JSON.stringify({ bolna: j.bolna, faisla: j.faisla, minute: j.minute, wajah: j.wajah, khatam: j.khatam }) });
+  likho('bot', j.bolna, 'Claude ' + j.ms.claude + 'ms · awaaz ' + j.ms.awaaz + 'ms');
+  if (j.faisla !== 'abhi_nahi') dikhaoFaisla(j);
+  setStatus('Bot bol raha hai…');
+  audio = new Audio('data:audio/mp3;base64,' + j.audio);
+  audio.onended = () => {
+    if (j.khatam || !live) { callKhatam(); return; }
+    $('micBtn').disabled = false; $('typeBox').disabled = false;
+    suno();
+  };
+  audio.play();
+}
+
+function dikhaoFaisla(j) {
+  const map = {
+    accept: ['✅ Order ACCEPT — ' + (j.minute || 20) + ' minute', 'ok'],
+    reject: ['❌ Order REJECT', 'no'],
+    item_khatam: ['⚠️ Kuch item khatam', 'wait'],
+    callback: ['⏳ Baad mein call karo', 'wait'],
+  };
+  const [t, c] = map[j.faisla] || [j.faisla, 'wait'];
+  $('resultCard').style.display = '';
+  $('result').className = 'result ' + c;
+  $('result').textContent = t;
+  $('resultNote').textContent = j.wajah ? 'Wajah / item: ' + j.wajah : 'Asli system mein yahan order Firestore mein accept/reject ho jaata.';
+}
+
+function jawabBhejo(text) {
+  text = (text || '').trim();
+  if (!text || !live) return;
+  likho('you', text);
+  history.push({ role: 'user', content: text });
+  turn();
+}
+
+function suno() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { setStatus('Is browser mein mic nahi chalta — likh kar jawab do'); return; }
+  rec = new SR();
+  rec.lang = 'hi-IN';
+  rec.interimResults = false;
+  rec.maxAlternatives = 1;
+  rec.onresult = e => jawabBhejo(e.results[0][0].transcript);
+  rec.onerror = e => setStatus('Mic: ' + e.error + ' — dobara 🎤 dabao ya likho');
+  rec.onend = () => { if (live && $('status').textContent === 'Sun raha hai… bolo') setStatus('Kuch suna nahi — 🎤 dabao'); };
+  setStatus('Sun raha hai… bolo');
+  rec.start();
+}
+
+function callKhatam() {
+  live = false;
+  if (rec) try { rec.abort(); } catch (e) {}
+  if (audio) audio.pause();
+  $('callBtn').disabled = false; $('endBtn').disabled = true;
+  $('micBtn').disabled = true; $('typeBox').disabled = true;
+  setStatus('Call khatam');
+}
+
+$('callBtn').onclick = () => {
+  history = []; $('chat').innerHTML = ''; $('resultCard').style.display = 'none';
+  live = true;
+  $('callBtn').disabled = true; $('endBtn').disabled = false;
+  likho('you', 'हैलो?', '(phone uthaya)');
+  turn();
+};
+$('endBtn').onclick = callKhatam;
+$('micBtn').onclick = suno;
+$('typeBox').addEventListener('keydown', e => { if (e.key === 'Enter') { jawabBhejo(e.target.value); e.target.value = ''; } });
+</script>
+</body>
+</html>

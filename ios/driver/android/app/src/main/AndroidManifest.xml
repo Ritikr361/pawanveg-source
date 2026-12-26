@@ -1,0 +1,204 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- 25 Oct 2026: ACCESS_BACKGROUND_LOCATION phir NAHI (Sachin ka faisla, Play
+         ka sabse bada khatra). Samsung par jaancha: LocationSeva.kt app ke khule
+         hote shuru hoti hai, isliye swipe karke band karne ke baad bhi har minute
+         location jaati hai — iske bina. Sirf phone restart ke baad rider ko app
+         ek baar kholni padti hai (server ka locationPehredaar yaad dilata hai). -->
+    <!-- 25 Oct 2026: naya order aate hi app khud saamne (OrderUparReceiver.kt).
+         Rider setting mein khud chalu karta hai; Play par iska koi declaration
+         form nahi. USE_FULL_SCREEN_INTENT ab bhi NAHI. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <!-- 26 Oct 2026: Meta App Events (rider bharti ka install campaign).
+         Advertising ID ke bina Meta install ko ad se mila nahi sakta.
+         DHYAN: Play Console ka Data safety form bhi badalna hai —
+         "Device or other IDs" collect + Meta ke saath share. -->
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
+
+    <!-- ACCESS_BACKGROUND_LOCATION yahan se HATAYA (27 Aug 2026)
+         =====================================================================
+         Play ne 27 Aug ko update REJECT ki:
+
+           "Prominent Disclosure and Consent Requirement: Missing Prominent
+            Disclosure - App accesses the BACKGROUND_LOCATION permission
+            without a prominent disclosure."
+
+         Google ka niyam: ye permission maangne se PEHLE app ke andar ek apna
+         parda dikhana zaroori hai jo saaf-saaf bataye ki app band hone par
+         bhi location li jayegi aur kis kaam ke liye. Aisa parda hamare app
+         mein tha hi nahi (CodeCanyon ne permission yun hi likh di thi).
+
+         Hamein ye permission chahiye hi nahi:
+         `location` plugin ka `enableBackgroundMode(enable: true)`
+         (dash_board_controller.dart) ek FOREGROUND SERVICE chalata hai
+         (FlutterLocationService, foregroundServiceType=location). Android ka
+         niyam ye hai ki foreground service agar app ke khule hone par shuru
+         ho, to uske baad screen band hone ya app peeche chale jaane par bhi
+         location milti rehti hai - ACCESS_BACKGROUND_LOCATION ke bina.
+
+         Yaani driver ki tracking waisi ki waisi chalti hai. Farak sirf tab
+         padta agar app ko poori tarah band (swipe se kill) hone ke baad bhi
+         location chahiye hoti - wo hum karte hi nahi.
+
+         Koi plugin bhi ye permission apne manifest mein nahi laata (jaancha),
+         isliye sirf ye line hatane se AAB se poori tarah nikal jaati hai.
+
+         Agar aage kabhi app-band-hone-par-bhi-location chahiye ho, to permission
+         wapas laane se pehle wo disclosure wala parda banana ZAROORI hai -
+         warna Play phir se reject karegi. -->
+
+    <!-- ================= Order alert (naya order aane par) ================= -->
+
+    <!-- Android 13 se notification dikhane ke liye alag permission maangni padti hai.
+         Ye nahi thi, isliye naye phone par notification chup-chaap band reh sakta tha. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Notification ke saath halka vibration -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- Location background mein chalti rehti hai, uske liye -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- ================================================================
+         30 Sep 2026: "call jaisa" order alert WAPAS — sirf EK permission:
+
+           USE_FULL_SCREEN_INTENT  — naya order aane par lock screen par
+                                     poori screen (incoming call jaisi).
+
+         Android 14+ par ye food app ko apne aap nahi milti: Play Console
+         mein "Full-screen intent" declaration bharni padti hai, aur user
+         ko setting se chalu karni padti hai (app ek baar poochta hai).
+         Na mile to bhi kuch nahi tootta — heads-up notification
+         FLAG_INSISTENT se baar-baar bajta rehta hai.
+
+         Lock screen ke upar dikhana (showWhenLocked/turnScreenOn) manifest
+         mein NAHI — MainActivity.kt sirf alert ke waqt code se lagata hai.
+
+         Ye ab bhi JAAN-BOOJH KAR NAHI hain (17 Aug ko hatayi thi):
+           SYSTEM_ALERT_WINDOW, REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+           TURN_SCREEN_ON, DISABLE_KEYGUARD
+         ================================================================ -->
+    <!-- 8 Oct 2026: USE_FULL_SCREEN_INTENT HATAYA — Play sirf calling/alarm
+         app ko deta hai, food app par update reject ka khatra tha. Ghanti
+         heads-up + FLAG_INSISTENT se bajti rehti hai. Upar wala note purana hai. -->
+
+    <application
+        android:label="Pawanveg Driver"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher"
+        tools:replace="android:label"
+        android:enableOnBackInvokedCallback="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+    >
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <!-- Specifies an Android theme to apply to this Activity as soon as
+                 the Android process has started. This theme is visible to the user
+                 while the Flutter UI initializes. After that, this theme continues
+                 to determine the Window background behind the Flutter UI. -->
+            <meta-data
+                android:name="io.flutter.embedding.android.NormalTheme"
+                android:resource="@style/NormalTheme"
+            />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Don't delete the meta-data below.
+             This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${MAPS_API_KEY}" />
+
+        <meta-data
+            android:name="com.google.android.gms.wallet.api.enabled"
+            android:value="true" />
+
+        <!-- 25 Oct 2026: online rehne tak location (LocationSeva.kt) -->
+        <service
+            android:name=".LocationSeva"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="location" />
+        <!-- 25 Oct 2026: FCM naya order -> app saamne (Firebase ke receiver ke saath) -->
+        <receiver
+            android:name=".OrderUparReceiver"
+            android:exported="true"
+            android:permission="com.google.android.c2dm.permission.SEND">
+            <intent-filter>
+                <action android:name="com.google.android.c2dm.intent.RECEIVE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Naya order wala channel — wahi jo notification_service.dart mein
+             sach mein banta hai.
+
+             DHYAN: _v2 hai, _v1 nahi. Purana _v1 channel "call jaisa" (MAX
+             awaaz) tha aur Android channel ki awaaz baad mein badalne nahi
+             deta — isliye naya id lagana zaroori tha. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="pawanveg_order_v2" />
+
+        <!-- ================================================================
+             YAHAN PEHLE <receiver .OrderAlertReceiver> tha — naya order aate
+             hi seedha poori screen kholta tha (phone unlock ho tab bhi).
+             Hata diya gaya hai. Ab notification ka poora kaam
+             firebase_messaging plugin ka apna receiver hi karta hai — jaisa
+             CodeCanyon ke original code mein tha.
+             ================================================================ -->
+
+        <!-- Meta (Facebook) App Events — App "PawanVeg Driver App"
+             (1415983087370350). Values res/values/strings.xml mein.
+             AutoLog/AdvertiserID yahan MANIFEST mein — SDK main() se pehle
+             ContentProvider se shuru hota hai (grahak app wali seekh). -->
+        <meta-data
+            android:name="com.facebook.sdk.ApplicationId"
+            android:value="@string/facebook_app_id" />
+        <meta-data
+            android:name="com.facebook.sdk.ClientToken"
+            android:value="@string/facebook_client_token" />
+        <meta-data
+            android:name="com.facebook.sdk.AutoLogAppEventsEnabled"
+            android:value="true" />
+        <meta-data
+            android:name="com.facebook.sdk.AdvertiserIDCollectionEnabled"
+            android:value="true" />
+
+    </application>
+    <!-- Required to query activities that can process text, see:
+         https://developer.android.com/training/package-visibility and
+         https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
+
+         In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT" />
+            <data android:mimeType="text/plain" />
+        </intent>
+    </queries>
+</manifest>

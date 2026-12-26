@@ -1,0 +1,161 @@
+import 'dart:async';
+import 'package:driver/services/meta_events.dart';
+import 'package:driver/app/naya_partner/naya_partner.dart';
+import 'package:driver/app/naya_partner/registration_screen.dart';
+import 'dart:developer';
+import 'dart:io';
+
+import 'package:cloud_firestore/cloud_firestore.dart' hide Constant;
+import 'package:driver/constant/constant.dart';
+import 'package:driver/constant/show_toast_dialog.dart';
+import 'package:driver/models/user_model.dart';
+import 'package:driver/models/zone_model.dart';
+import 'package:driver/utils/fire_store_utils.dart';
+import 'package:driver/utils/notification_service.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:get/get.dart';
+
+class SignupController extends GetxController {
+  Rx<TextEditingController> firstNameEditingController = TextEditingController().obs;
+  Rx<TextEditingController> lastNameEditingController = TextEditingController().obs;
+  Rx<TextEditingController> emailEditingController = TextEditingController().obs;
+  Rx<TextEditingController> phoneNUmberEditingController = TextEditingController().obs;
+  Rx<TextEditingController> countryCodeEditingController = TextEditingController(text: Constant.defaultCountryCode).obs;
+  Rx<TextEditingController> countryISOCodeEditingController = TextEditingController(text: Constant.defaultCountryCode).obs;
+  Rx<TextEditingController> passwordEditingController = TextEditingController().obs;
+  Rx<TextEditingController> conformPasswordEditingController = TextEditingController().obs;
+
+  RxBool passwordVisible = true.obs;
+  RxBool conformPasswordVisible = true.obs;
+
+  RxString type = "".obs;
+
+  Rx<UserModel> userModel = UserModel().obs;
+
+  RxList<ZoneModel> zoneList = <ZoneModel>[].obs;
+  Rx<ZoneModel> selectedZone = ZoneModel().obs;
+
+  @override
+  void onInit() {
+    // TODO: implement onInit
+    getArgument();
+    super.onInit();
+  }
+
+  Future<void> getArgument() async {
+    dynamic argumentData = Get.arguments;
+    if (argumentData != null) {
+      type.value = argumentData['type'];
+      userModel.value = argumentData['userModel'];
+      if (type.value == "mobileNumber") {
+        phoneNUmberEditingController.value.text = userModel.value.phoneNumber ?? "";
+        countryCodeEditingController.value.text = userModel.value.countryCode ?? "";
+        countryISOCodeEditingController.value.text = userModel.value.countryISOCode ?? "";
+      } else if (type.value == "google" || type.value == "apple") {
+        emailEditingController.value.text = userModel.value.email ?? "";
+        firstNameEditingController.value.text = userModel.value.firstName ?? "";
+        lastNameEditingController.value.text = userModel.value.lastName ?? "";
+      }
+    }
+
+    await FireStoreUtils.getZone().then((value) {
+      if (value != null) {
+        zoneList.value = value;
+      }
+      // 8 Oct 2026: shehar list mein nahi to bhi avedan (zoneId khaali) —
+      // team call karke dekhegi
+      zoneList.add(ZoneModel(id: '', name: 'Other city (not in list)'));
+      // Naya driver zyadatar Jhabua ka hi hota hai — pehle se Jhabua chuna rahe
+      if (selectedZone.value.id == null) {
+        final jhabua = zoneList.firstWhereOrNull((z) => (z.name ?? '').toLowerCase().contains('jhabua'));
+        if (jhabua != null) selectedZone.value = jhabua;
+      }
+    });
+    update();
+  }
+
+  Future<void> signUpWithEmailAndPassword() async {
+    signUp();
+  }
+
+  Future<void> signUp() async {
+    ShowToastDialog.showLoader("Please wait");
+    if (type.value == "google" || type.value == "apple" || type.value == "mobileNumber") {
+      userModel.value.firstName = firstNameEditingController.value.text.toString();
+      userModel.value.lastName = lastNameEditingController.value.text.toString();
+      userModel.value.email = emailEditingController.value.text.toString().toLowerCase();
+      userModel.value.phoneNumber = phoneNUmberEditingController.value.text.toString();
+      userModel.value.role = Constant.userRoleDriver;
+      userModel.value.fcmToken = await NotificationService.getToken();
+      userModel.value.active = Constant.autoApproveDriver == true ? true : false;
+      userModel.value.isDocumentVerify = Constant.isDriverVerification == true ? false : true;
+      userModel.value.countryCode = countryCodeEditingController.value.text;
+      userModel.value.countryISOCode = countryISOCodeEditingController.value.text;
+      userModel.value.createdAt = Timestamp.now();
+      userModel.value.zoneId = selectedZone.value.id;
+      userModel.value.appIdentifier = Platform.isAndroid ? 'android' : 'ios';
+      userModel.value.isAutoVerify = Constant.isDriverVerification == true ? false : true;
+
+      await FireStoreUtils.updateUser(userModel.value);
+          // Naya rider (8 Oct 2026): pehle registration ki checklist, phir
+          // team ki jaanch — seedha Dashboard/Login nahi.
+          await NayaPartner.shuru(userModel.value.id!);
+          unawaited(MetaEvents.signup());
+          ShowToastDialog.closeLoader();
+          Get.offAll(() => const RegistrationScreen());
+          return;
+    } else {
+      try {
+        log("emailEditingController.value.text :::: ${emailEditingController.value.text}");
+        log("passwordEditingController.value.text :::: ${passwordEditingController.value.text}");
+
+        final credential = await FirebaseAuth.instance.createUserWithEmailAndPassword(
+          email: emailEditingController.value.text.trim(),
+          password: passwordEditingController.value.text.trim(),
+        );
+        log("emailEditingController.value.text :::: ${emailEditingController.value.text}");
+        log("passwordEditingController.value.text :::: ${passwordEditingController.value.text} :: ${credential.user?.uid}");
+        if (credential.user != null) {
+          userModel.value.id = credential.user!.uid;
+          userModel.value.firstName = firstNameEditingController.value.text.toString();
+          userModel.value.lastName = lastNameEditingController.value.text.toString();
+          userModel.value.email = emailEditingController.value.text.toString().toLowerCase();
+          userModel.value.phoneNumber = phoneNUmberEditingController.value.text.toString();
+          userModel.value.role = Constant.userRoleDriver;
+          userModel.value.fcmToken = await NotificationService.getToken();
+          userModel.value.active = Constant.autoApproveDriver == true ? true : false;
+          userModel.value.isDocumentVerify = Constant.isDriverVerification == true ? false : true;
+          userModel.value.countryCode = countryCodeEditingController.value.text;
+          userModel.value.countryISOCode = countryISOCodeEditingController.value.text;
+          userModel.value.createdAt = Timestamp.now();
+          userModel.value.zoneId = selectedZone.value.id;
+          userModel.value.appIdentifier = Platform.isAndroid ? 'android' : 'ios';
+          userModel.value.provider = 'email';
+          userModel.value.isAutoVerify = Constant.isDriverVerification == true ? false : true;
+
+          await FireStoreUtils.updateUser(userModel.value);
+          // Naya rider (8 Oct 2026): pehle registration ki checklist, phir
+          // team ki jaanch — seedha Dashboard/Login nahi.
+          await NayaPartner.shuru(userModel.value.id!);
+          unawaited(MetaEvents.signup());
+          ShowToastDialog.closeLoader();
+          Get.offAll(() => const RegistrationScreen());
+          return;
+        }
+      } on FirebaseAuthException catch (e) {
+        if (e.code == 'weak-password') {
+          ShowToastDialog.showToast("The password provided is too weak.");
+        } else if (e.code == 'email-already-in-use') {
+          ShowToastDialog.showToast("The account already exists for that email.");
+        } else if (e.code == 'invalid-email') {
+          ShowToastDialog.showToast("Enter email is Invalid");
+        }
+      } catch (e) {
+        ShowToastDialog.showToast(e.toString());
+      }
+    }
+
+    ShowToastDialog.closeLoader();
+  }
+}

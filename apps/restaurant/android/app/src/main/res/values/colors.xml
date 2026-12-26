@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Is app ka brand rang. Flutter ki theme mein bhi yahi rang hai.
+        Dono jagah ek jaisa rehna zaroori hai - warna app khulte waqt rang
+        badalta hua dikhega (pehle safed splash phir rangeen wala jhatka).
+
+        Teeno app ke rang alag hain, taki phone par pehchan aasan rahe:
+          grahak  laal    #F00000
+          dukaan  navy    #123A6B
+          driver  kesari  #E8620C
+    -->
+    <color name="pawanveg_brand">#FF123A6B</color>
+</resources>

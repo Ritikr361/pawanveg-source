@@ -1,0 +1,54 @@
+name: iOS simulator
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  sim:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      MAESTRO_CLI_NO_ANALYTICS: "1"
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: "240000"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Flutter 3.44.4
+        run: |
+          git clone --depth 1 -b 3.44.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - name: Simulator build
+        run: flutter build ios --simulator --debug --dart-define=PANEL_URL=http://127.0.0.1:9/ --dart-define=HOME_THEME=theme_1
+      - name: Simulator chalu
+        run: |
+          mkdir -p shots
+          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices|to_entries[]|select(.key|test("iOS"))|.value[]|select(.name|test("^iPhone"))][0].udid')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl list devices available | grep "$UDID"
+          xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl location "$UDID" set 22.7696,74.5924
+          xcrun simctl install "$UDID" build/ios/iphonesimulator/Runner.app
+          xcrun simctl privacy "$UDID" grant location com.pawanveg.user
+      - name: App kholo
+        run: |
+          (xcrun simctl launch --console-pty "$UDID" com.pawanveg.user > shots/app.log 2>&1 &)
+          sleep 40
+          xcrun simctl io "$UDID" screenshot shots/00-khula.png
+      - name: Maestro se ghoomo
+        continue-on-error: true
+        run: |
+          curl -fsSL https://get.maestro.mobile.dev | bash
+          "$HOME/.maestro/bin/maestro" --device "$UDID" test .maestro/ghoomo.yaml
+      - name: Aakhri photo
+        if: always()
+        run: |
+          xcrun simctl io "$UDID" screenshot shots/99-aakhir.png || true
+          cp ~/Library/Logs/DiagnosticReports/Runner* shots/ 2>/dev/null || true
+          for f in $(find "$HOME/.maestro" "$GITHUB_WORKSPACE" -path "$GITHUB_WORKSPACE/build" -prune -o -name '0[1-9]-*.png' -print); do cp "$f" shots/ 2>/dev/null || true; done
+          ls -la shots
+          tail -60 shots/app.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots
+          retention-days: 7
